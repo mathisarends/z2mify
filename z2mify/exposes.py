@@ -91,6 +91,8 @@ class Preset(BaseModel):
 
 
 class NumericExpose(ExposedFeature):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     type: Literal[ExposeType.NUMERIC] = ExposeType.NUMERIC
     unit: str | None = None
     value_min: float | None = None
@@ -162,6 +164,8 @@ def _expose_tag(value: Any) -> str:
     kind = (
         value.get("type") if isinstance(value, dict) else getattr(value, "type", None)
     )
+    if not isinstance(kind, str):
+        return _UNKNOWN_TAG
     if kind in _SPECIFIC_TYPES:
         return _SPECIFIC_TAG
     if kind in ExposeType.__members__.values():

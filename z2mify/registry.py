@@ -7,6 +7,8 @@ these methods and publishes the returned events.
 import logging
 from collections.abc import Mapping
 from datetime import datetime
+from math import isfinite
+from sys import float_info
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -70,7 +72,7 @@ class _BridgeGroup(BaseModel):
     members: list[_BridgeGroupMember] = Field(default_factory=list)
 
 
-_ENTRIES = TypeAdapter(list[dict[str, Any]])
+_ENTRIES = TypeAdapter(list[object])
 
 
 class Registry:
@@ -78,7 +80,7 @@ class Registry:
         self._commander = commander
         self._rooms = rooms
         self._devices: dict[str, Device] = {}
-        self._device_entries: dict[str, dict[str, Any]] = {}
+        self._device_entries: dict[str, object] = {}
         self._device_live: dict[str, LiveEntity] = {}
         self._groups: dict[int, Group] = {}
         self._group_entries: dict[int, _BridgeGroup] = {}
@@ -86,6 +88,10 @@ class Registry:
         self._by_name: dict[str, Device | Group] = {}
         self._pending_state: dict[str, tuple[dict[str, Any], datetime]] = {}
         self._pending_availability: dict[str, bool | None] = {}
+        self.devices_loaded = False
+        self.groups_loaded = False
+
+    def reset_readiness(self) -> None:
         self.devices_loaded = False
         self.groups_loaded = False
 
@@ -130,7 +136,7 @@ class Registry:
         entries = _ENTRIES.validate_python(payload)
         previous = self._devices
         devices: dict[str, Device] = {}
-        device_entries: dict[str, dict[str, Any]] = {}
+        device_entries: dict[str, object] = {}
         for entry in entries:
             try:
                 parsed = _BridgeDevice.model_validate(entry)
@@ -184,6 +190,7 @@ class Registry:
     def apply_state(self, name: str, payload: object, at: datetime) -> list[AnyEvent]:
         if not isinstance(payload, dict):
             raise ValueError(f"Expected a JSON object on {name!r}, got {payload!r}")
+        _validate_state_numbers(payload)
         entity = self._by_name.get(name)
         if entity is None:
             self._buffer_state(name, payload, at)
@@ -307,3 +314,17 @@ class Registry:
 
 def _capabilities(device: Device) -> list[Capability]:
     return [*device.capabilities, *device.raw_features]
+
+
+def _validate_state_numbers(value: object) -> None:
+    match value:
+        case float() if not isfinite(value):
+            raise ValueError("State contains a non-finite number")
+        case int() if abs(value) > float_info.max:
+            raise ValueError("State contains an integer outside the finite float range")
+        case dict():
+            for entry in value.values():
+                _validate_state_numbers(entry)
+        case list():
+            for entry in value:
+                _validate_state_numbers(entry)

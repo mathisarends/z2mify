@@ -130,21 +130,28 @@ class Z2M(Commander):
                 "Already connected; create a new Z2M for a second connection"
             )
         loop = asyncio.get_running_loop()
+        self._loaded = asyncio.Event()
+        self._settled = asyncio.Event()
+        self._sync_seen = False
+        self._registry.reset_readiness()
         self._first_session = loop.create_future()
         self._task = asyncio.create_task(self._run(), name=f"z2mify {self.client_id}")
         try:
+            await self._wait_until_ready(self._first_session)
+        except BaseException:
+            await self.close()
+            raise
+
+    async def _wait_until_ready(self, first_session: asyncio.Future[None]) -> None:
+        try:
             async with asyncio.timeout(self.ready_timeout):
-                await self._first_session
+                await first_session
                 await self._loaded.wait()
         except TimeoutError:
-            await self.close()
             raise NotReady(
                 f"Zigbee2MQTT did not publish {self.base_topic}/bridge/devices "
                 f"within {self.ready_timeout:g} s; check base_topic"
             ) from None
-        except BaseException:
-            await self.close()
-            raise
         try:
             async with asyncio.timeout(_SETTLE_SECONDS):
                 await self._settled.wait()
