@@ -1,0 +1,199 @@
+from typing import Any
+
+import pytest
+
+from z2mify import CapabilityNotWritable, CommandTimeout, ConnectionFailed, Switch
+from z2mify.testing import FakeZ2M, numeric, switch
+
+PLUG = "arbeitszimmer/schreibtisch-steckdose"
+WALL = "kueche/wandschalter"
+LAMP = "wohnzimmer/stehlampe"
+PRESENCE = "wohnzimmer/praesenz"
+
+
+@pytest.fixture
+def fake(
+    bridge_devices: list[dict[str, Any]], bridge_groups: list[dict[str, Any]]
+) -> FakeZ2M:
+    return FakeZ2M(devices=bridge_devices, groups=bridge_groups)
+
+
+async def test_switches_publish_to_the_set_topic(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        plug = z2m.device(PLUG).switch
+        await plug.on()
+        await plug.off()
+        await plug.toggle()
+
+    assert fake.commands == [
+        (PLUG, "set", {"state": "ON"}),
+        (PLUG, "set", {"state": "OFF"}),
+        (PLUG, "set", {"state": "TOGGLE"}),
+    ]
+
+
+async def test_confirmed_commands_wait_for_the_state_topic(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        plug = z2m.device(PLUG).switch
+        await plug.on(confirm=True)
+        assert plug.is_on is True
+        await plug.toggle(confirm=True)
+        assert plug.is_on is False
+        assert fake.commands[-1] == (PLUG, "set", {"state": "OFF"})
+
+
+async def test_unconfirmed_state_raises_command_timeout(fake: FakeZ2M) -> None:
+    fake.respond_to_commands = False
+    async with fake.client(command_timeout=0.05) as z2m:
+        with pytest.raises(CommandTimeout, match="state"):
+            await z2m.device(PLUG).switch.on(confirm=True)
+
+
+async def test_addresses_switch_endpoints(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        await z2m.device(WALL).switches["right"].on(confirm=True)
+
+        assert z2m.device(WALL).get(Switch, "right").is_on is True
+        assert z2m.device(WALL).switches["left"].is_on is None
+    assert fake.commands == [(WALL, "set", {"state_right": "ON"})]
+
+
+async def test_lights_take_friendly_units(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        lamp = z2m.device(LAMP).light
+        await lamp.turn_on(brightness=0.6, color_temp=2700, transition=2, confirm=True)
+        await lamp.turn_on(color="#ff8800")
+        await lamp.turn_on(color=(0.3, 0.4))
+        await lamp.turn_off(transition=1)
+        await fake.settle()
+
+        assert lamp.is_on is False
+        assert lamp.brightness == pytest.approx(0.6, abs=0.01)
+        assert lamp.color_temp == 2703
+
+    assert [payload for _, _, payload in fake.commands] == [
+        {"state": "ON", "brightness": 152, "color_temp": 370, "transition": 2},
+        {"state": "ON", "color": {"hex": "#ff8800"}},
+        {"state": "ON", "color": {"x": 0.3, "y": 0.4}},
+        {"state": "OFF", "transition": 1},
+    ]
+
+
+async def test_light_toggle_follows_the_current_state(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        lamp = z2m.device(LAMP).light
+        await lamp.toggle(confirm=True)
+        assert lamp.is_on is True
+        await lamp.toggle(confirm=True)
+        assert lamp.is_on is False
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"brightness": 1.5}, "brightness"),
+        ({"color_temp": 1500}, "color_temp"),
+        ({"color_temp": 0}, "color_temp"),
+        ({"color": "orange"}, "color"),
+        ({"color": (1.5, 0.2)}, "CIE"),
+        ({"transition": -1}, "transition"),
+    ],
+)
+async def test_invalid_light_input_publishes_nothing(
+    fake: FakeZ2M, options: dict[str, Any], message: str
+) -> None:
+    async with fake.client() as z2m:
+        with pytest.raises(ValueError, match=message):
+            await z2m.device(LAMP).light.turn_on(**options)
+    assert fake.commands == []
+
+
+async def test_lights_without_features_reject_them(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        reader = z2m.device("wohnzimmer/leselampe").light
+        with pytest.raises(ValueError, match="colour"):
+            await reader.turn_on(color="#ffffff")
+    assert fake.commands == []
+
+
+async def test_groups_share_light_controls(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        group = z2m.group("wohnzimmer")
+        await group.light.turn_on(brightness=1.0, confirm=True)
+
+        assert group.light.is_on is True
+        assert z2m.device(LAMP).light.brightness == 1.0
+        with pytest.raises(ValueError, match="color_temp"):
+            await group.light.turn_on(color_temp=7000)
+        await group.light.turn_off()
+
+    assert fake.commands[0] == ("wohnzimmer", "set", {"state": "ON", "brightness": 254})
+
+
+async def test_raw_set_validates_known_keys(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        presence = z2m.device(PRESENCE)
+        await presence.set({"fading_time": 30, "unknown_key": "passes"}, confirm=True)
+
+        with pytest.raises(ValueError, match="fading_time"):
+            await presence.set({"fading_time": 1})
+        with pytest.raises(CapabilityNotWritable, match="target_distance"):
+            await presence.set({"target_distance": 1.0})
+        await z2m.device(WALL).set({"state_left": "TOGGLE"}, confirm=True)
+
+        assert presence.state.raw["fading_time"] == 30
+    assert [payload for *_, payload in fake.commands] == [
+        {"fading_time": 30, "unknown_key": "passes"},
+        {"state_left": "TOGGLE"},
+    ]
+
+
+async def test_read_only_switches_raise(bridge_devices: list[dict[str, Any]]) -> None:
+    fake = FakeZ2M()
+    read_only = switch()
+    read_only["features"][0]["access"] = 1
+    fake.add_device("relay", exposes=[read_only])
+
+    async with fake.client() as z2m:
+        with pytest.raises(CapabilityNotWritable):
+            await z2m.device("relay").switch.on()
+
+
+async def test_refresh_requests_gettable_properties(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        await z2m.device(PLUG).refresh()
+        await z2m.device("arbeitszimmer/klima").refresh()
+
+    assert fake.commands == [
+        (
+            PLUG,
+            "get",
+            {
+                "state": "",
+                "power": "",
+                "energy": "",
+                "voltage": "",
+                "current": "",
+                "power_outage_memory": "",
+            },
+        ),
+    ]
+
+
+async def test_commands_follow_renames(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        plug = z2m.device(PLUG)
+        fake.rename_device(PLUG, "buero/steckdose")
+        await fake.settle()
+        await plug.switch.off()
+
+    assert fake.commands == [("buero/steckdose", "set", {"state": "OFF"})]
+
+
+async def test_detached_devices_cannot_send(fake: FakeZ2M) -> None:
+    fake.add_device("solo", exposes=[numeric("temperature"), switch()])
+    async with fake.client() as z2m:
+        solo = z2m.device("solo")
+
+    with pytest.raises(ConnectionFailed):
+        await solo.switch.on()

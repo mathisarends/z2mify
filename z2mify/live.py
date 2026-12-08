@@ -1,0 +1,150 @@
+"""The mutable state behind each device and group.
+
+Public models are frozen snapshots of Zigbee2MQTT metadata. Their live values,
+availability and command channel sit here, shared by every snapshot of the
+same device, so a `Device` held across a rename still reads current state and
+sends commands to the current name.
+"""
+
+import asyncio
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
+from typing import Any
+
+from pydantic import JsonValue
+
+from z2mify.errors import CommandTimeout, Z2MError
+
+type Expectation = Callable[[Any], bool]
+
+
+class Commander(ABC):
+    """Publishes commands for a device or group; implemented by the client."""
+
+    @property
+    @abstractmethod
+    def command_timeout(self) -> float: ...
+
+    @abstractmethod
+    async def publish_command(
+        self, name: str, command: str, payload: Mapping[str, JsonValue]
+    ) -> None: ...
+
+
+class LiveEntity:
+    def __init__(self, name: str, commander: Commander | None = None) -> None:
+        self.name = name
+        self.commander = commander
+        self.values: dict[str, Any] = {}
+        self.updated_at: dict[str, datetime] = {}
+        self.available: bool | None = None
+        self.last_seen: datetime | None = None
+        self._waiters: list[tuple[Mapping[str, Expectation], asyncio.Future[None]]] = []
+
+    def merge(self, payload: Mapping[str, Any], received_at: datetime) -> None:
+        """Merge a (possibly partial) state report into the cache."""
+        seen = parse_last_seen(payload.get("last_seen"))
+        at = seen or received_at
+        for key, value in payload.items():
+            self.values[key] = value
+            self.updated_at[key] = at
+        if self.last_seen is None or at >= self.last_seen:
+            self.last_seen = at
+        self._resolve_waiters()
+
+    async def send(
+        self,
+        payload: Mapping[str, JsonValue],
+        *,
+        expect: Mapping[str, Expectation] | None = None,
+        confirm: bool = False,
+    ) -> None:
+        commander = self._require_commander()
+        if not confirm:
+            await commander.publish_command(self.name, "set", payload)
+            return
+        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        waiter = (expect if expect is not None else _expect_equal(payload), future)
+        self._waiters.append(waiter)
+        try:
+            await commander.publish_command(self.name, "set", payload)
+            async with asyncio.timeout(commander.command_timeout):
+                await future
+        except TimeoutError as error:
+            raise CommandTimeout(
+                f"{self.name!r} did not report {sorted(payload)} within "
+                f"{commander.command_timeout:g} s"
+            ) from error
+        finally:
+            if waiter in self._waiters:
+                self._waiters.remove(waiter)
+
+    async def request(self, keys: list[str]) -> None:
+        if keys:
+            await self._require_commander().publish_command(
+                self.name, "get", dict.fromkeys(keys, "")
+            )
+
+    def _require_commander(self) -> Commander:
+        if self.commander is None:
+            raise Z2MError(f"{self.name!r} is not attached to a connected client")
+        return self.commander
+
+    def _resolve_waiters(self) -> None:
+        for expect, future in list(self._waiters):
+            if future.done():
+                continue
+            if all(
+                key in self.values and check(self.values[key])
+                for key, check in expect.items()
+            ):
+                future.set_result(None)
+
+
+def _expect_equal(payload: Mapping[str, JsonValue]) -> dict[str, Expectation]:
+    expect: dict[str, Expectation] = {}
+    for key, wanted in payload.items():
+        if isinstance(wanted, dict | list) or wanted == "TOGGLE":
+            expect[key] = _present
+        else:
+            expect[key] = _equals(wanted)
+    return expect
+
+
+def _present(_: object) -> bool:
+    return True
+
+
+def _equals(wanted: object) -> Expectation:
+    if isinstance(wanted, str):
+        return lambda actual: (
+            isinstance(actual, str) and actual.upper() == wanted.upper()
+        )
+    return lambda actual: bool(actual == wanted)
+
+
+def parse_last_seen(raw: object) -> datetime | None:
+    """Read `last_seen` in every format Zigbee2MQTT publishes.
+
+    `ISO_8601`, `ISO_8601_local` are strings, `epoch` is milliseconds.
+    """
+    if isinstance(raw, str):
+        try:
+            seen = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+        return seen.astimezone(UTC) if seen.tzinfo else seen.replace(tzinfo=UTC)
+    if isinstance(raw, int | float) and not isinstance(raw, bool) and raw > 0:
+        return datetime.fromtimestamp(raw / 1000, UTC)
+    return None
+
+
+def parse_availability(payload: object) -> bool | None:
+    """Read `{"state": "online"}` (Zigbee2MQTT >= 1.30) and bare `online`."""
+    state = payload.get("state") if isinstance(payload, dict) else payload
+    if state == "online":
+        return True
+    if state == "offline":
+        return False
+    return None

@@ -1,0 +1,223 @@
+import asyncio
+import logging
+from typing import Any
+
+import pytest
+
+from z2mify import (
+    AvailabilityChanged,
+    Contact,
+    DeviceAdded,
+    DeviceRemoved,
+    Event,
+    Occupancy,
+    Temperature,
+    ValueChanged,
+)
+from z2mify.testing import FakeZ2M, numeric
+
+KLIMA = "arbeitszimmer/klima"
+MOTION = "arbeitszimmer/bewegung"
+DOOR = "flur/tuer"
+
+
+@pytest.fixture
+def fake(
+    bridge_devices: list[dict[str, Any]], bridge_groups: list[dict[str, Any]]
+) -> FakeZ2M:
+    return FakeZ2M(devices=bridge_devices, groups=bridge_groups)
+
+
+async def _drain(stream: Any) -> list[Event]:
+    events = []
+    while True:
+        try:
+            async with asyncio.timeout(0.05):
+                events.append(await anext(stream))
+        except TimeoutError:
+            return events
+
+
+async def test_streams_value_changes_filtered_by_capability_and_room(
+    fake: FakeZ2M,
+) -> None:
+    async with fake.client() as z2m:
+        stream = z2m.events(Occupancy, room="arbeitszimmer")
+        await fake.report(MOTION, {"occupancy": True, "illuminance": 10})
+        await fake.report(DOOR, {"contact": False})
+        await fake.report(MOTION, {"occupancy": False})
+
+        events = await _drain(stream)
+
+    assert [
+        (type(e), e.device.name, e.old, e.new)
+        for e in events
+        if isinstance(e, ValueChanged)
+    ] == [
+        (ValueChanged, MOTION, None, True),
+        (ValueChanged, MOTION, True, False),
+    ]
+    assert all(
+        isinstance(e.capability, Occupancy)
+        for e in events
+        if isinstance(e, ValueChanged)
+    )
+    assert len(events) == 2
+
+
+async def test_skips_identical_reports_unless_asked(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        changes = z2m.events(Occupancy)
+        reports = z2m.events(Occupancy, include_unchanged=True)
+        for _ in range(3):
+            await fake.report(MOTION, {"occupancy": True})
+
+        assert len(await _drain(changes)) == 1
+        assert len(await _drain(reports)) == 3
+
+
+async def test_filters_by_device_group_and_event_class(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        klima = z2m.device(KLIMA)
+        by_device = z2m.events(device=klima)
+        by_name = z2m.events(Temperature, device=KLIMA)
+        by_group = z2m.events(group="wohnzimmer")
+        availability = z2m.events(AvailabilityChanged)
+        await fake.report(KLIMA, {"temperature": 20, "humidity": 40})
+        await fake.report("wohnzimmer/stehlampe", {"state": "ON"})
+        await fake.set_availability(KLIMA, online=False)
+
+        assert len(await _drain(by_device)) == 3
+        assert [
+            type(e.capability)
+            for e in await _drain(by_name)
+            if isinstance(e, ValueChanged)
+        ] == [Temperature]
+        assert [
+            e.device.name for e in await _drain(by_group) if isinstance(e, ValueChanged)
+        ] == ["wohnzimmer/stehlampe"]
+        assert [
+            (e.device.name, e.available)
+            for e in await _drain(availability)
+            if isinstance(e, AvailabilityChanged)
+        ] == [(KLIMA, False)]
+
+
+async def test_streams_registry_changes(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        stream = z2m.events(DeviceAdded, DeviceRemoved)
+        fake.add_device("keller/klima", exposes=[numeric("temperature")])
+        fake.remove_device(DOOR)
+        await fake.settle()
+
+        events = await _drain(stream)
+
+    assert len(events) == 2
+    assert [
+        (type(e), e.device.name)
+        for e in events
+        if isinstance(e, DeviceAdded | DeviceRemoved)
+    ] == [
+        (DeviceAdded, "keller/klima"),
+        (DeviceRemoved, DOOR),
+    ]
+
+
+async def test_streams_end_when_the_client_closes(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        stream = z2m.events()
+
+    assert [e async for e in stream] == []
+
+
+async def test_drops_the_oldest_events_on_overflow(
+    fake: FakeZ2M, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    async with fake.client() as z2m:
+        stream = z2m.events(Temperature, maxsize=2)
+        for value in range(5):
+            await fake.report(KLIMA, {"temperature": value})
+
+        events = await _drain(stream)
+
+    assert [e.new for e in events if isinstance(e, ValueChanged)] == [3.0, 4.0]
+    assert stream.dropped == 3
+    assert "too slow" in caplog.text
+
+
+async def test_closed_streams_stop_receiving(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        async with z2m.events(Temperature) as stream:
+            await fake.report(KLIMA, {"temperature": 1})
+        await fake.report(KLIMA, {"temperature": 2})
+
+        assert [
+            e.new for e in [e async for e in stream] if isinstance(e, ValueChanged)
+        ] == [1.0]
+
+
+async def test_calls_sync_and_async_handlers(fake: FakeZ2M) -> None:
+    seen: list[tuple[str, Any]] = []
+
+    async def on_contact(event: Event) -> None:
+        assert isinstance(event, ValueChanged)
+        seen.append(("async", event.new))
+
+    async with fake.client() as z2m:
+        unsubscribe = z2m.on(Contact, on_contact)
+
+        def on_door(event: Event) -> None:
+            assert isinstance(event, ValueChanged)
+            seen.append(("sync", event.new))
+
+        z2m.on((Contact, Occupancy), on_door, room="flur")
+        await fake.report(DOOR, {"contact": True})
+        await fake.report(MOTION, {"occupancy": True})
+        unsubscribe()
+        unsubscribe()
+        await fake.report(DOOR, {"contact": False})
+
+    assert sorted(seen, key=str) == [("async", True), ("sync", False), ("sync", True)]
+
+
+async def test_failing_handlers_are_logged(
+    fake: FakeZ2M, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(event: Event) -> None:
+        raise RuntimeError("boom")
+
+    async def broken_async(event: Event) -> None:
+        raise RuntimeError("async boom")
+
+    async with fake.client() as z2m:
+        z2m.on(Temperature, broken)
+        z2m.on(Temperature, broken_async)
+        stream = z2m.events(Temperature)
+        await fake.report(KLIMA, {"temperature": 5})
+
+        assert len(await _drain(stream)) == 1
+    assert "boom" in caplog.text
+    assert "async boom" in caplog.text
+
+
+def test_rejects_unknown_filter_kinds() -> None:
+    fake = FakeZ2M()
+    with pytest.raises(TypeError):
+        fake.client().events(int)  # type: ignore[arg-type]
+
+
+async def test_value_changes_dump_to_json(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        stream = z2m.events(Temperature)
+        await fake.report(KLIMA, {"temperature": 19.5})
+        event = (await _drain(stream))[0]
+
+    dumped = event.model_dump(mode="json")
+    assert dumped["capability"]["key"] == "temperature"
+    assert dumped["capability"]["value"] == 19.5
+    assert (dumped["old"], dumped["new"], dumped["device"]["name"]) == (
+        None,
+        19.5,
+        KLIMA,
+    )
