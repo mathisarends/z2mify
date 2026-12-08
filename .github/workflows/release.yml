@@ -8,26 +8,29 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+
 jobs:
-  build:
+  validate-tag:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Install uv and Python
-        uses: astral-sh/setup-uv@v6
-        with:
-          python-version: "3.13"
-          enable-cache: true
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Verify release tag
         shell: bash
         run: |
-          git fetch origin main
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Release tag $GITHUB_REF_NAME must point to a commit on main."
+            exit 1
+          fi
           tag_version="${GITHUB_REF_NAME#v}"
           project_version="$(uv version --short)"
           if [[ "$tag_version" != "$project_version" ]]; then
@@ -35,36 +38,12 @@ jobs:
             exit 1
           fi
 
-      - name: Install locked dependencies
-        run: uv sync --locked --dev --group release
-
-      - name: Run unit tests
-        run: uv run pytest
-
-      - name: Build distributions
-        run: uv build --out-dir dist
-
-      - name: Check distribution metadata
-        run: uv run twine check --strict dist/*
-
-      - name: Smoke-test wheel
-        shell: bash
-        run: |
-          wheel="$(find dist -maxdepth 1 -type f -name '*.whl' -print -quit)"
-          uv venv --python 3.13 .smoke-venv
-          uv pip install --python .smoke-venv/bin/python "$wheel"
-          .smoke-venv/bin/python -I -c "import z2mify; from importlib.metadata import version; from z2mify.testing import FakeZ2M; print(version('z2mify'))"
-
-      - name: Upload distributions
-        uses: actions/upload-artifact@v4
-        with:
-          name: python-package-distributions
-          path: dist/
-          if-no-files-found: error
-          retention-days: 7
+  checks:
+    needs: validate-tag
+    uses: ./.github/workflows/tests.yml
 
   publish-pypi:
-    needs: build
+    needs: checks
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -73,7 +52,7 @@ jobs:
       id-token: write
     steps:
       - name: Download distributions
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: python-package-distributions
           path: dist/
@@ -88,7 +67,7 @@ jobs:
       contents: write
     steps:
       - name: Download distributions
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: python-package-distributions
           path: dist/

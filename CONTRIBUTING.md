@@ -52,6 +52,17 @@ docker run --rm -p 1883:1883 eclipse-mosquitto:2 mosquitto -c /mosquitto-no-auth
 Z2MIFY_TEST_BROKER=mqtt://localhost:1883 uv run pytest -m integration
 ```
 
+## CI and releases
+
+Pull requests and pushes to `main` run the hooks, unit tests on Python 3.12
+through 3.14, the Mosquitto integration tests, and a package build. CI checks the
+wheel and source distribution metadata and installs the wheel on Python 3.12.
+
+A pushed `v<version>` tag must point to a commit on `main` and match the
+version in `pyproject.toml`. The release workflow runs the same CI checks,
+then publishes the checked distributions to PyPI and attaches them to the
+GitHub release.
+
 ## Adding a capability
 
 1. Add a fixture device that exposes the feature to `tests/fixtures/`.

@@ -5,6 +5,7 @@ on:
     branches:
       - main
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -20,9 +21,11 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Install uv and Python
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.12"
           enable-cache: true
@@ -42,9 +45,11 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Install uv and Python
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
@@ -67,9 +72,11 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Install uv and Python
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.13"
           enable-cache: true
@@ -80,11 +87,61 @@ jobs:
       - name: Start Mosquitto
         run: |
           printf 'listener 1883\nallow_anonymous true\n' > "$RUNNER_TEMP/mosquitto.conf"
-          docker run -d --name mosquitto -p 1883:1883 \
+          docker run -d --name mosquitto -p 127.0.0.1:1883:1883 \
             -v "$RUNNER_TEMP/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" \
             eclipse-mosquitto:2
+          if ! timeout 30s bash -c '
+            until docker exec mosquitto mosquitto_pub -h 127.0.0.1 -t z2mify-ci/ready -q 1 -m ready; do
+              sleep 1
+            done
+          '; then
+            docker logs mosquitto
+            exit 1
+          fi
 
       - name: Run integration tests
         env:
-          Z2MIFY_TEST_BROKER: mqtt://localhost:1883
-        run: uv run pytest -m integration
+          Z2MIFY_TEST_BROKER: mqtt://127.0.0.1:1883
+        run: uv run --locked --no-sync pytest -m integration
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install locked release tools
+        run: uv sync --locked --only-group release
+
+      - name: Build distributions
+        run: uv build --no-sources --out-dir dist
+
+      - name: Check distribution metadata
+        run: uv run --locked --no-sync twine check --strict dist/*
+
+      - name: Smoke-test wheel
+        run: |
+          smoke_env="$RUNNER_TEMP/z2mify-wheel"
+          uv venv --python 3.12 "$smoke_env"
+          uv pip install --python "$smoke_env/bin/python" dist/*.whl
+          "$smoke_env/bin/python" -I -c "import z2mify; from z2mify.testing import FakeZ2M"
+          "$smoke_env/bin/z2mify" --help
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-package-distributions
+          path: |
+            dist/*.tar.gz
+            dist/*.whl
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
