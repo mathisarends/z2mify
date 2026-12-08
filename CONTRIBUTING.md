@@ -1,0 +1,49 @@
+# Contributing to z2mify
+
+z2mify is intentionally small: typed, async access to Zigbee2MQTT devices,
+their state, their events and their commands. A small API surface, clear types
+and predictable behaviour matter more than a long feature list.
+
+## Scope
+
+A change is in scope when it helps a consumer answer one of four questions:
+which devices exist, what state they are in, what is happening right now, and
+what can be controlled. Presence logic, automations, schedules, persistence and
+end-user CLIs belong in the consuming application.
+
+## Development setup
+
+```bash
+uv sync
+uv run pre-commit install
+```
+
+## Checks
+
+CI runs the same commands:
+
+```bash
+uv run ruff check . && uv run ruff format --check .
+uv run mypy
+uv run smelt check --fail-on warning --format concise
+uv run pytest
+```
+
+Unit tests run offline. They use recorded, anonymised `bridge/devices` payloads
+in `tests/fixtures/` and the in-memory `z2mify.testing.FakeZ2M` broker.
+
+Integration tests talk to a real Mosquitto broker and are skipped by default:
+
+```bash
+docker run --rm -p 1883:1883 eclipse-mosquitto:2 mosquitto -c /mosquitto-no-auth.conf
+Z2MIFY_TEST_BROKER=mqtt://localhost:1883 uv run pytest -m integration
+```
+
+## Adding a capability
+
+1. Add a fixture device that exposes the feature to `tests/fixtures/`.
+2. Add the capability class to `z2mify/capabilities.py` and map its expose in
+   `z2mify/exposes.py`.
+3. Add a typed accessor on `Device` and export the class from `z2mify`.
+4. Cover parsing, state and (for writable capabilities) command validation.
+5. Note the addition in `CHANGELOG.md` under `Unreleased`.

@@ -1,0 +1,34 @@
+# Repository conventions
+
+Use `uv run smelt context <path> --guide` for the rules that apply to a module.
+Run `uv run smelt check --fail-on warning` after changing code or the policy.
+
+- z2mify is access only: discovery, state, events and commands for
+  Zigbee2MQTT. Presence logic, automations, persistence and CLIs for end users
+  belong in the consumers (circadia, climago, omarchy-zigbee). See the
+  non-goals in `README.md` before widening the scope.
+- `z2mify/client.py` is the only module that talks to a transport. Everything
+  else works on decoded payloads so it can be tested without MQTT.
+- Model devices by capability, never by vendor or model. New hardware must work
+  without code changes when it exposes known features.
+- Name modules and packages without a leading underscore. Python special
+  modules such as `__init__.py` and `__main__.py` keep their standard names.
+- Use relative imports for package re-exports in `__init__.py`; use absolute
+  imports in all other modules.
+- Declare `__all__` only in `__init__.py`.
+- Public models are frozen Pydantic v2 models that `model_dump()` to JSON.
+- Malformed payloads from Zigbee2MQTT are logged and skipped, never raised into
+  consumer code.
+- Avoid comments and docstrings that merely restate what the code already says.
+  Add a comment only when it explains a non-obvious reason, constraint or
+  Zigbee2MQTT protocol detail.
+- Document user-visible changes in `CHANGELOG.md` under `Unreleased`.
+
+Before finishing a change, run:
+
+```bash
+uv run ruff check . && uv run ruff format --check .
+uv run mypy
+uv run smelt check --fail-on warning --format concise
+uv run pytest
+```
