@@ -238,8 +238,16 @@ class Registry:
         touched = [c for c in _capabilities(entity) if set(c.keys) & payload.keys()]
         before = [c.value for c in touched]
         live.merge(payload, at)
+        state = entity.state
         return [
-            ValueChanged(at=at, device=entity, capability=c, old=old, new=c.value)
+            ValueChanged(
+                at=at,
+                device=entity,
+                device_state=state,
+                capability=c,
+                old=old,
+                new=c.value,
+            )
             for c, old in zip(touched, before, strict=True)
         ]
 

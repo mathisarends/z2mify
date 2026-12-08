@@ -13,6 +13,12 @@ All notable changes to this project are documented here. The format follows
   the given time, so recorded traffic replays deterministically.
 - `Z2M(clock=...)` stamps events and state updates with an injected clock.
 
+### Fixed
+
+- `device_state` on device events is the state right after the event. It used
+  to read the current state, so an event taken from a stream later showed the
+  values of newer reports.
+
 ## [0.2.0] - 2026-12-08
 
 ### Changed

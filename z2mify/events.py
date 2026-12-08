@@ -16,7 +16,6 @@ from pydantic import (
     Field,
     ModelWrapValidatorHandler,
     ValidationInfo,
-    computed_field,
     field_validator,
     model_validator,
 )
@@ -55,11 +54,11 @@ class Event(BaseModel):
 
 class _DeviceEvent(Event):
     device: Device
-
-    @computed_field(repr=False)
-    @property
-    def device_state(self) -> DeviceState:
-        return self.device.state
+    """The device now: it reads current state and sends commands."""
+    device_state: DeviceState = Field(
+        default_factory=lambda data: _state_of(data.get("device")), repr=False
+    )
+    """The device's state right after the event, kept when it is queued."""
 
     @model_validator(mode="wrap")
     @classmethod
@@ -177,6 +176,13 @@ match event:
     case ConnectionLost() | ConnectionRestored(): ...
 ```
 """
+
+
+def _state_of(device: object) -> DeviceState:
+    if isinstance(device, Device):
+        return device.state
+    return DeviceState(raw={}, values={}, updated_at={}, available=None, last_seen=None)
+
 
 type Handler = Callable[[AnyEvent], Awaitable[None] | None]
 type Kind = type[Capability] | type[Event]

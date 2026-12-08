@@ -293,6 +293,20 @@ async def test_events_round_trip_through_json(fake: FakeZ2M) -> None:
             pytest.fail(f"unexpected events: {received!r}")
 
 
+async def test_queued_events_keep_the_state_they_were_emitted_with(
+    fake: FakeZ2M,
+) -> None:
+    async with fake.client() as z2m:
+        stream = z2m.events(Temperature, device=KLIMA)
+        await fake.report(KLIMA, {"temperature": 20.0})
+        await fake.report(KLIMA, {"temperature": 21.0})
+
+        events = [e for e in await _drain(stream) if isinstance(e, ValueChanged)]
+
+    assert [e.device_state.values["temperature"] for e in events] == [20.0, 21.0]
+    assert [e.device.temperature.value for e in events] == [21.0, 21.0]
+
+
 async def test_event_round_trip_preserves_device_state_and_typed_readings(
     fake: FakeZ2M,
 ) -> None:
