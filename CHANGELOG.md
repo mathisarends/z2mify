@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `z2mify.transport` is documented as public API: `Transport`, `Session`,
+  `Message`, `BrokerAddress` and `MqttTransport` for `Z2M(transport=...)`.
 - `Resynced`, emitted after `ConnectionRestored` once the broker has replayed
   the retained messages, so devices, state and `bridge_online` are current
   again.
