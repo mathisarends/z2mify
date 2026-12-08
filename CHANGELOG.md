@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
+### Changed
+
+- `Device.type` is a `DeviceType` StrEnum. Unrecognized Zigbee2MQTT roles
+  read as `DeviceType.UNKNOWN`. `Light.color_modes` holds `ColorMode`
+  members. Both enums compare equal to the strings they replace.
+- `access` on exposes and capabilities is an `Access` flag instead of an
+  `int`, and `RawFeature.expose_type` is an `ExposeType` for known types.
+- `FakeZ2M.set_availability()` requires `online` as a keyword argument,
+  for example `await fake.set_availability(name, online=True)`.
+
+### Fixed
+
+- `DeviceState.values` prefers typed capabilities over raw features of the
+  same name. When both `illuminance` and `illuminance_lux` are exposed,
+  `values["illuminance"]` holds the lux reading.
+- IEEE addresses match case-insensitively in `events(device=...)`,
+  `on(device=...)`, `in z2m.devices` and `rooms=` mappings.
+- A confirmed raw `set()` with a lower-case `toggle`, or with a toggle value
+  an expose declares, completes on a fresh report of the toggled property.
+
+## [0.1.0] - 2026-12-08
+
 ### Changed
 
 - Exposes are a discriminated union on the `ExposeType` StrEnum
@@ -24,11 +48,6 @@ All notable changes to this project are documented here. The format follows
   restores device and capability values and timestamps, including typed
   `LightState` and `PowerReading` values in `ValueChanged` events.
 - Numeric writes with a preset name are checked against the declared presets.
-- `Device.type` is a `DeviceType` StrEnum; a role Zigbee2MQTT adds later reads
-  as `DeviceType.UNKNOWN`. `Light.color_modes` holds `ColorMode` members.
-  Both still compare equal to the strings they replace.
-- `access` on exposes and capabilities is an `Access` flag instead of an
-  `int`, and `RawFeature.expose_type` is an `ExposeType` for known types.
 
 ### Added
 
@@ -59,10 +78,7 @@ All notable changes to this project are documented here. The format follows
   different entity reuses the same MQTT name.
 - Confirmed commands require fresh reports of the expected properties,
   including the requested light color.
-- `DeviceState.values` no longer lets a raw feature overwrite the typed
-  capability of the same name: with both `illuminance` and `illuminance_lux`
-  exposed, `values["illuminance"]` is the lux reading again.
-- IEEE addresses match in any case in `events(device=...)`, `on(device=...)`,
-  `in z2m.devices` and `rooms=` mappings, not only in `device(ieee=...)`.
-- A confirmed raw `set()` with a lower-case `toggle`, or with a toggle value
-  an expose declares, waits for any fresh report instead of timing out.
+
+[Unreleased]: https://github.com/mathisarends/z2mify/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/mathisarends/z2mify/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/mathisarends/z2mify/releases/tag/v0.1.0
