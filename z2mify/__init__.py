@@ -44,6 +44,7 @@ from .errors import (
 from .events import (
     AnyEvent,
     AvailabilityChanged,
+    BridgeStateChanged,
     ConnectionLost,
     ConnectionRestored,
     DeviceAdded,
@@ -83,6 +84,7 @@ __all__ = [
     "Battery",
     "BinaryExpose",
     "BinarySensor",
+    "BridgeStateChanged",
     "Capability",
     "CapabilityNotSupported",
     "CapabilityNotWritable",

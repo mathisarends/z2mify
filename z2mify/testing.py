@@ -10,7 +10,8 @@ async with fake.client() as z2m:
 
 The fake keeps retained messages, answers `/set` by merging the payload into
 the device state and publishing it (like a device that obeys), and answers
-`/get` with the current state.
+`/get` with the current state. Like Zigbee2MQTT it reports itself online on
+the retained `bridge/state` unless `publish_registry` is false.
 """
 
 import asyncio
@@ -59,6 +60,7 @@ class FakeZ2M(Transport):
         self._sessions: set[_FakeSession] = set()
         self._publish_registry = publish_registry
         if publish_registry:
+            self._publish_bridge_state(online=True)
             self._publish_devices()
             self._publish_groups()
 
@@ -165,6 +167,11 @@ class FakeZ2M(Transport):
         )
         await self.settle()
 
+    async def set_bridge_state(self, *, online: bool) -> None:
+        """Report Zigbee2MQTT itself as started or stopped."""
+        self._publish_bridge_state(online=online)
+        await self.settle()
+
     async def drop_connections(self) -> None:
         """Close every client session, as if the broker went away."""
         for session in list(self._sessions):
@@ -244,6 +251,10 @@ class FakeZ2M(Transport):
             self._retained[topic] = payload
         else:
             self._retained.pop(topic, None)
+
+    def _publish_bridge_state(self, *, online: bool) -> None:
+        payload = {"state": "online" if online else "offline"}
+        self.publish(f"{self.base_topic}/bridge/state", _encode(payload), retain=True)
 
     def _publish_devices(self) -> None:
         if self._publish_registry:

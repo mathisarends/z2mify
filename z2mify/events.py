@@ -44,6 +44,7 @@ class EventType(StrEnum):
     DEVICE_RENAMED = "device_renamed"
     CONNECTION_LOST = "connection_lost"
     CONNECTION_RESTORED = "connection_restored"
+    BRIDGE_STATE_CHANGED = "bridge_state_changed"
 
 
 class Event(BaseModel):
@@ -210,6 +211,19 @@ class ConnectionRestored(Event):
     type: Literal[EventType.CONNECTION_RESTORED] = EventType.CONNECTION_RESTORED
 
 
+class BridgeStateChanged(Event):
+    """Zigbee2MQTT itself went online or offline, while the broker may stay up.
+
+    While it is offline no device reports arrive, but cached values and device
+    availability keep their last state.
+    """
+
+    __match_args__ = ("online",)
+
+    type: Literal[EventType.BRIDGE_STATE_CHANGED] = EventType.BRIDGE_STATE_CHANGED
+    online: bool
+
+
 type AnyEvent = Annotated[
     StateReported
     # The bare class, not ValueChanged[Any]: events are created unparametrised
@@ -220,7 +234,8 @@ type AnyEvent = Annotated[
     | DeviceRemoved
     | DeviceRenamed
     | ConnectionLost
-    | ConnectionRestored,
+    | ConnectionRestored
+    | BridgeStateChanged,
     Field(discriminator="type"),
 ]
 """Any event, discriminated on its `type`.
@@ -307,7 +322,7 @@ class EventFilter:
             case _ if self.capabilities:
                 return False
         match event:
-            case ConnectionLost() | ConnectionRestored():
+            case ConnectionLost() | ConnectionRestored() | BridgeStateChanged():
                 return self.device is None and self.room is None and self.group is None
             case _:
                 return self._matches_device(event.device, groups)

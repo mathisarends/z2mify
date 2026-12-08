@@ -120,6 +120,15 @@ class Z2M(Commander):
         return self._session is not None
 
     @property
+    def bridge_online(self) -> bool | None:
+        """Whether Zigbee2MQTT itself is running; `None` until it reported.
+
+        `connected` is about the broker. Zigbee2MQTT can stop while the broker
+        stays up; then no reports arrive and cached values grow old.
+        """
+        return self._decoder.bridge_online
+
+    @property
     def command_timeout(self) -> float:
         return self._command_timeout
 

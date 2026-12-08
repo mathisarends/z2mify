@@ -8,6 +8,7 @@ from tests.conftest import AT
 from z2mify import (
     AnyEvent,
     AvailabilityChanged,
+    BridgeStateChanged,
     Decoder,
     DeviceAdded,
     StateReported,
@@ -159,6 +160,33 @@ def test_reports_name_the_endpoint_of_changed_capabilities(
         True,
         False,
     )
+
+
+def test_reports_changes_of_the_bridge_state() -> None:
+    decoder = Decoder()
+    states = [b'{"state": "online"}', b'{"state": "online"}', b"offline"]
+
+    events = [
+        event
+        for payload in states
+        for event in decoder.feed("zigbee2mqtt/bridge/state", payload, at=AT)
+    ]
+
+    assert events == [
+        BridgeStateChanged(at=AT, online=True),
+        BridgeStateChanged(at=AT, online=False),
+    ]
+    assert decoder.bridge_online is False
+
+
+def test_bridge_state_is_unknown_until_reported(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    decoder = Decoder()
+
+    assert decoder.feed("zigbee2mqtt/bridge/state", b'{"state": "x"}', at=AT) == []
+    assert decoder.bridge_online is None
+    assert "Unknown bridge state" in caplog.text
 
 
 @pytest.mark.parametrize(
