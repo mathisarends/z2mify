@@ -22,7 +22,7 @@ from z2mify.events import (
     Event,
     ValueChanged,
 )
-from z2mify.exposes import Expose
+from z2mify.exposes import Expose, flatten
 from z2mify.live import Commander, LiveEntity, parse_availability
 from z2mify.rooms import RoomResolver, resolve_room
 
@@ -244,7 +244,7 @@ class Registry:
         )
         device._live = live
         device._exposes = {
-            e.key: e for expose in definition.exposes for e in _flatten(expose) if e.key
+            e.key: e for expose in definition.exposes for e in flatten(expose) if e.key
         }
         room = resolve_room(device, self._rooms)
         return device.model_copy(update={"room": room}) if room else device
@@ -307,7 +307,3 @@ class Registry:
 
 def _capabilities(device: Device) -> list[Capability]:
     return [*device.capabilities, *device.raw_features]
-
-
-def _flatten(expose: Expose) -> list[Expose]:
-    return [expose, *(f for feature in expose.features for f in _flatten(feature))]

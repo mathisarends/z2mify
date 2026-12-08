@@ -13,7 +13,17 @@ from typing import Any, ClassVar, Self
 from pydantic import BaseModel, ConfigDict, JsonValue, PrivateAttr, computed_field
 
 from z2mify.errors import CapabilityNotWritable
-from z2mify.exposes import Access, Expose
+from z2mify.exposes import (
+    Access,
+    BinaryExpose,
+    CompositeExpose,
+    Expose,
+    ExposedFeature,
+    LightExpose,
+    NumericExpose,
+    SwitchExpose,
+    keyed,
+)
 from z2mify.live import Expectation, LiveEntity
 
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -528,17 +538,34 @@ class _Builder:
     def __init__(self) -> None:
         self.capabilities: list[Capability] = []
         self.raw: list[RawFeature] = []
-        self.illuminance: dict[str | None, dict[str, Expose]] = {}
-        self.power: dict[str | None, dict[str, Expose]] = {}
+        self.illuminance: dict[str | None, dict[str, NumericExpose]] = {}
+        self.power: dict[str | None, dict[str, NumericExpose]] = {}
 
     def add(self, expose: Expose) -> None:
-        match expose.type:
-            case "light":
+        match expose:
+            case LightExpose():
                 self._add_light(expose)
-            case "switch":
+            case SwitchExpose():
                 self._add_switch(expose)
-            case "numeric" | "binary" if expose.key is not None:
-                self._add_generic(expose)
+            case NumericExpose(key=str(), name=str(name)) if name in _NUMERIC_SENSORS:
+                kind = _NUMERIC_SENSORS[name]
+                self.capabilities.append(_numeric(kind, expose, expose.endpoint))
+            case NumericExpose(
+                key=str(), name="illuminance" | "illuminance_lux" as name
+            ):
+                self.illuminance.setdefault(expose.endpoint, {})[name] = expose
+            case NumericExpose(key=str(), name=str(name)) if name in _POWER_FEATURES:
+                self.power.setdefault(expose.endpoint, {})[name] = expose
+            case BinaryExpose(key=str(key), name=str(name)) if name in _BINARY_SENSORS:
+                self.capabilities.append(
+                    _BINARY_SENSORS[name](
+                        key=key,
+                        endpoint=expose.endpoint,
+                        access=expose.access,
+                        value_on=expose.value_on,
+                        value_off=expose.value_off,
+                    )
+                )
             case _:
                 self._add_raw(expose)
 
@@ -564,56 +591,44 @@ class _Builder:
             )
         return self.capabilities, self.raw
 
-    def _add_generic(self, expose: Expose) -> None:
-        name = expose.name or expose.key or ""
-        if expose.type == "numeric" and name in _NUMERIC_SENSORS:
-            self.capabilities.append(
-                _numeric(_NUMERIC_SENSORS[name], expose, expose.endpoint)
-            )
-        elif expose.type == "numeric" and name in ("illuminance", "illuminance_lux"):
-            self.illuminance.setdefault(expose.endpoint, {})[name] = expose
-        elif expose.type == "numeric" and name in _POWER_FEATURES:
-            self.power.setdefault(expose.endpoint, {})[name] = expose
-        elif expose.type == "binary" and name in _BINARY_SENSORS:
-            assert expose.key is not None
-            self.capabilities.append(
-                _BINARY_SENSORS[name](
-                    key=expose.key,
-                    endpoint=expose.endpoint,
-                    access=expose.access,
-                    value_on=expose.value_on,
-                    value_off=expose.value_off,
-                )
-            )
-        else:
-            self._add_raw(expose)
-
-    def _add_switch(self, expose: Expose) -> None:
+    def _add_switch(self, expose: SwitchExpose) -> None:
         for feature in expose.features:
-            if feature.type == "binary" and feature.name == "state" and feature.key:
-                self.capabilities.append(
-                    Switch(
-                        key=feature.key,
-                        endpoint=feature.endpoint or expose.endpoint,
-                        access=feature.access,
-                        value_on=feature.value_on,
-                        value_off=feature.value_off,
-                        value_toggle=feature.value_toggle,
+            match feature:
+                case BinaryExpose(name="state", key=str(key)):
+                    self.capabilities.append(
+                        Switch(
+                            key=key,
+                            endpoint=feature.endpoint or expose.endpoint,
+                            access=feature.access,
+                            value_on=feature.value_on,
+                            value_off=feature.value_off,
+                            value_toggle=feature.value_toggle,
+                        )
                     )
-                )
-            else:
-                self._add_raw(feature)
+                case _:
+                    self._add_raw(feature)
 
-    def _add_light(self, expose: Expose) -> None:
-        by_name = {f.name: f for f in expose.features}
-        state = by_name.get("state")
+    def _add_light(self, expose: LightExpose) -> None:
+        state: BinaryExpose | None = None
+        brightness: NumericExpose | None = None
+        color_temp: NumericExpose | None = None
+        colors: list[CompositeExpose] = []
+        others: list[Expose] = []
+        for feature in expose.features:
+            match feature:
+                case BinaryExpose(name="state", key=str()):
+                    state = feature
+                case NumericExpose(name="brightness"):
+                    brightness = feature
+                case NumericExpose(name="color_temp"):
+                    color_temp = feature
+                case CompositeExpose(name="color_xy" | "color_hs"):
+                    colors.append(feature)
+                case _:
+                    others.append(feature)
         if state is None or state.key is None:
             self._add_raw(expose)
             return
-        brightness = by_name.get("brightness")
-        color_temp = by_name.get("color_temp")
-        colors = [f for f in expose.features if f.name in ("color_xy", "color_hs")]
-        used = {"state", "brightness", "color_temp", "color_xy", "color_hs"}
         self.capabilities.append(
             Light(
                 endpoint=state.endpoint or expose.endpoint,
@@ -631,16 +646,15 @@ class _Builder:
                 ),
             )
         )
-        for feature in expose.features:
-            if feature.name not in used:
-                self._add_raw(feature)
+        for feature in others:
+            self._add_raw(feature)
 
     def _add_raw(self, expose: Expose) -> None:
-        self.raw.extend(_raw_feature(e) for e in expose.keyed())
+        self.raw.extend(_raw_feature(e) for e in keyed(expose))
 
 
 def _numeric[N: NumericSensor](
-    kind: type[N], expose: Expose, endpoint: str | None
+    kind: type[N], expose: NumericExpose, endpoint: str | None
 ) -> N:
     assert expose.key is not None
     return kind(
@@ -660,21 +674,23 @@ def _raw_feature(expose: Expose) -> RawFeature:
         key=expose.key,
         endpoint=expose.endpoint,
         access=expose.access,
-        unit=expose.unit,
+        unit=expose.unit if isinstance(expose, NumericExpose) else None,
     )
 
 
 def _int_range(
-    expose: Expose | None, *, default: tuple[int, int] | None
+    expose: NumericExpose | None, *, default: tuple[int, int] | None
 ) -> tuple[int, int] | None:
-    if expose is None:
-        return None
-    if expose.value_min is None or expose.value_max is None:
-        return default
-    return round(expose.value_min), round(expose.value_max)
+    match expose:
+        case None:
+            return None
+        case NumericExpose(value_min=float(low), value_max=float(high)):
+            return round(low), round(high)
+        case _:
+            return default
 
 
-def _union_access(exposes: Iterable[Expose]) -> int:
+def _union_access(exposes: Iterable[ExposedFeature]) -> int:
     access = 0
     for expose in exposes:
         access |= expose.access
