@@ -82,6 +82,13 @@ retained `bridge/state` (`None` until it is known and while the broker is
 unreachable), and `BridgeStateChanged` reports every change, including the
 first report after a reconnect.
 
+While `bridge_online` is `False`, `device.available` is the last value
+Zigbee2MQTT published, not a current one. Zigbee2MQTT publishes the
+availability of every device again when it starts, but not when only its own
+broker connection drops and returns. z2mify therefore keeps the last value
+instead of guessing; code that must not trust devices while the bridge is down
+combines `bridge_online` and `available` itself.
+
 `transport` replaces the broker connection; `url`, `username` and `password`
 are then ignored. Its types live in `z2mify.transport`, which is public API: a
 `Transport` opens a `Session`, which subscribes, publishes and yields
