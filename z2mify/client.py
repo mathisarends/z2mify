@@ -266,7 +266,12 @@ class Z2M(Commander):
                     async for message in session.messages():
                         self._handle(message)
                 raise ConnectionFailed("The broker closed the connection")
-            except ConnectionFailed as error:
+            except Exception as error:
+                # Anything that ends a session (including TLS or socket errors
+                # aiomqtt does not wrap) is a connection failure to retry.
+                if not isinstance(error, ConnectionFailed):
+                    logger.exception("MQTT session failed unexpectedly")
+                    error = ConnectionFailed(f"MQTT session failed: {error!r}")
                 self._session = None
                 if not first.done():
                     first.set_exception(error)
@@ -298,6 +303,9 @@ class Z2M(Commander):
             self._publish(self._route(relative, message.payload))
         except ValueError as error:
             logger.warning("Skipping malformed payload on %s: %s", message.topic, error)
+        except Exception:
+            # Payloads must never take the client down.
+            logger.exception("Failed to handle a message on %s", message.topic)
 
     def _route(self, relative: str, payload: bytes) -> list[Event]:
         registry, at = self._registry, _now()

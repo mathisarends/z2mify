@@ -157,3 +157,32 @@ def test_builds_an_mqtt_client_from_a_url() -> None:
 
     assert z2m.client_id == "me"
     assert z2m.base_topic == "zigbee2mqtt"
+
+
+async def test_survives_unexpected_errors_while_handling(
+    fake: FakeZ2M, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with fake.client() as z2m:
+
+        def explode(event: object) -> None:
+            raise RuntimeError("handler bug")
+
+        # A handler error is contained by the bus; a registry error by the client.
+        z2m.on(None, explode)
+        fake.publish(
+            "zigbee2mqtt/bridge/groups",
+            b'[{"id": 1, "friendly_name": "x", "members": [{"ieee_address": 5}]}]',
+        )
+        await fake.report(KLIMA, {"temperature": 4.0})
+
+        assert z2m.device(KLIMA).temperature.value == 4.0
+        assert z2m.connected
+
+
+async def test_unexpected_connect_errors_become_connection_failed() -> None:
+    class Broken(FakeZ2M):
+        def connect(self):
+            raise OSError("tls handshake")
+
+    with pytest.raises(ConnectionFailed, match="tls handshake"):
+        await Broken().client().connect()

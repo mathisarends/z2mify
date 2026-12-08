@@ -74,11 +74,11 @@ stream reports `ConnectionLost` and `ConnectionRestored`.
 ## Devices and capabilities
 
 ```python
-z2m.devices                                   # DeviceCollection
-z2m.devices.with_capability(Temperature)      # skips coordinator and unsupported devices
+z2m.devices  # DeviceCollection
+z2m.devices.with_capability(Temperature)  # skips coordinator and unsupported devices
 z2m.devices.in_room("arbeitszimmer")
-z2m.device("arbeitszimmer/klima")             # by friendly name
-z2m.device(ieee="0x00158d0000000002")         # by IEEE address, survives renames
+z2m.device("arbeitszimmer/klima")  # by friendly name
+z2m.device(ieee="0x00158d0000000002")  # by IEEE address, survives renames
 z2m.groups, z2m.group("wohnzimmer")
 z2m.rooms()
 ```
@@ -111,12 +111,12 @@ z2mify caches the last known state, so reads are synchronous and never hit the
 network. Partial reports are merged.
 
 ```python
-klima.temperature.value         # None until reported
+klima.temperature.value  # None until reported
 klima.temperature.updated_at
-klima.available                 # None when Zigbee2MQTT availability is off
+klima.available  # None when Zigbee2MQTT availability is off
 klima.last_seen
-klima.state                     # frozen snapshot; klima.state.raw is the merged dict
-await klima.refresh()           # /get for every gettable property
+klima.state  # frozen snapshot; klima.state.raw is the merged dict
+await klima.refresh()  # /get for every gettable property
 ```
 
 Many battery-powered devices sleep and ignore `refresh()`. State after startup
@@ -132,7 +132,7 @@ includes current values, so CLIs and agents can print them directly.
 async for event in z2m.events(Occupancy, room="arbeitszimmer"):
     ...
 
-unsubscribe = z2m.on(Contact, handler)        # sync or async handler
+unsubscribe = z2m.on(Contact, handler)  # sync or async handler
 ```
 
 | Event | Emitted when |
@@ -156,7 +156,7 @@ await plug.switch.off()
 await lamp.light.turn_on(brightness=0.6, color_temp=2700, transition=2)
 await lamp.light.turn_on(color="#ff8800")
 await z2m.group("wohnzimmer").light.turn_off()
-await device.set({"state_l2": "ON"})          # raw payload
+await device.set({"state_l2": "ON"})  # raw payload
 ```
 
 The API uses friendly units: brightness is 0.0–1.0 and colour temperature is in
