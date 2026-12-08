@@ -8,6 +8,7 @@ from z2mify import (
     ConnectionFailed,
     ConnectionLost,
     ConnectionRestored,
+    DeviceAdded,
     DeviceNotFound,
     NotReady,
     Z2MError,
@@ -41,6 +42,36 @@ async def test_retained_state_is_loaded_before_entering(fake: FakeZ2M) -> None:
         klima = z2m.device(KLIMA)
         assert klima.temperature.value == 20.5
         assert klima.available is True
+
+
+async def test_cancelling_startup_during_retained_settle_closes_session() -> None:
+    fake = FakeZ2M()
+    fake.add_device("sensor", ieee="0x0000000000000001")
+    fake.publish("zigbee2mqtt/bridge/groups", b"", retain=True)
+    z2m = fake.client(ready_timeout=0.1)
+    stream = z2m.events(DeviceAdded)
+    startup = asyncio.create_task(z2m.connect())
+    try:
+        async with asyncio.timeout(1):
+            await anext(stream)
+        await fake.settle()
+        assert not startup.done()
+        startup.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            async with asyncio.timeout(1):
+                await startup
+        assert not z2m.connected
+
+        fake.publish("zigbee2mqtt/bridge/devices", b"", retain=True)
+        with pytest.raises(NotReady):
+            await z2m.connect()
+
+        fake.rename_device("sensor", "renamed")
+        fake.publish("zigbee2mqtt/bridge/groups", b"[]", retain=True)
+        async with z2m:
+            assert z2m.devices.names == ["renamed"]
+    finally:
+        await z2m.close()
 
 
 async def test_state_updates_are_read_synchronously(fake: FakeZ2M) -> None:
@@ -114,6 +145,48 @@ async def test_skips_malformed_payloads(
 
         assert z2m.device(KLIMA).temperature.value == 1.0
     assert caplog.text.count("Skipping malformed payload") == 3
+
+
+async def test_loads_valid_entries_alongside_malformed_entries(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fake = FakeZ2M()
+    fake.publish(
+        "zigbee2mqtt/bridge/devices",
+        b'[{"ieee_address":"0x0000000000000001","friendly_name":"valid"},'
+        b'null,{"ieee_address":"0x0000000000000002","friendly_name":"invalid",'
+        b'"definition":{"exposes":[{"type":[]}]}}]',
+        retain=True,
+    )
+    fake.publish(
+        "zigbee2mqtt/bridge/groups",
+        b'[{"id":1,"friendly_name":"group"},null]',
+        retain=True,
+    )
+    async with fake.client() as z2m:
+        assert z2m.devices.names == ["valid"]
+        assert [group.name for group in z2m.groups] == ["group"]
+        fake.publish("zigbee2mqtt/bridge/devices", b"[null]")
+        fake.publish("zigbee2mqtt/bridge/groups", b"[null]")
+        await fake.settle()
+        assert z2m.devices.names == ["valid"]
+        assert [group.name for group in z2m.groups] == ["group"]
+    assert caplog.text.count("Skipping malformed device entry") == 3
+    assert caplog.text.count("Skipping malformed group entry") == 2
+
+
+async def test_rejects_nonfinite_reports_without_poisoning_state(
+    fake: FakeZ2M, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with fake.client() as z2m:
+        battery = z2m.device(KLIMA).battery
+        await fake.report(KLIMA, {"battery": 50})
+        fake.publish(f"zigbee2mqtt/{KLIMA}", b'{"battery":1e309}')
+        await fake.settle()
+        assert battery.value == 50
+        await fake.report(KLIMA, {"battery": 75})
+        assert battery.value == 75
+    assert "State contains a non-finite number" in caplog.text
 
 
 async def test_reads_bare_availability_payloads(fake: FakeZ2M) -> None:

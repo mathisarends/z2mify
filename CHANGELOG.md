@@ -27,6 +27,9 @@ All notable changes to this project are documented here. The format follows
 - `Z2M`, an async client that loads devices, groups and capabilities from
   Zigbee2MQTT's retained `bridge/devices` and `bridge/groups`, waits until the
   registry is ready and reconnects with exponential backoff.
+- Cancelling startup closes the MQTT session and the same client can connect
+  again. Malformed registry entries and non-finite state reports are skipped so
+  valid entries and subsequent updates remain usable.
 - Capabilities typed by expose: `Temperature`, `Humidity`, `Pressure`,
   `Occupancy`, `Illuminance`, `Contact`, `Battery`, `LinkQuality`, `Switch`,
   `Light` and `PowerMeter`, plus `RawFeature` for everything else.
