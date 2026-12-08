@@ -218,7 +218,8 @@ class FakeZ2M(Transport):
         for key, value in body.items():
             if key == "transition":
                 continue
-            if value == "TOGGLE":
+            # Zigbee2MQTT lower-cases `state` commands before comparing them.
+            if isinstance(value, str) and value.upper() == "TOGGLE":
                 value = "OFF" if state.get(key) == "ON" else "ON"
             if isinstance(value, dict) and isinstance(state.get(key), dict):
                 value = {**state[key], **value}

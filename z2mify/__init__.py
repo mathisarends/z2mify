@@ -6,6 +6,7 @@ from .capabilities import (
     BinarySensor,
     Capability,
     CapabilityType,
+    ColorMode,
     Contact,
     Humidity,
     Illuminance,
@@ -22,7 +23,14 @@ from .capabilities import (
     Temperature,
 )
 from .client import Z2M
-from .device import Device, DeviceCollection, DeviceState, Group, GroupMember
+from .device import (
+    Device,
+    DeviceCollection,
+    DeviceState,
+    DeviceType,
+    Group,
+    GroupMember,
+)
 from .errors import (
     CapabilityNotSupported,
     CapabilityNotWritable,
@@ -77,6 +85,7 @@ __all__ = [
     "CapabilityNotSupported",
     "CapabilityNotWritable",
     "CapabilityType",
+    "ColorMode",
     "CommandTimeout",
     "CompositeExpose",
     "ConnectionFailed",
@@ -90,6 +99,7 @@ __all__ = [
     "DeviceRemoved",
     "DeviceRenamed",
     "DeviceState",
+    "DeviceType",
     "EnumExpose",
     "Event",
     "EventStream",

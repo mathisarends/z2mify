@@ -170,6 +170,40 @@ async def test_groups_share_light_controls(fake: FakeZ2M) -> None:
     assert fake.commands[0] == ("wohnzimmer", "set", {"state": "ON", "brightness": 254})
 
 
+async def test_group_toggle_is_confirmed_in_any_case(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        group = z2m.group("wohnzimmer")
+        await group.set({"state": "ON"}, confirm=True)
+        await group.set({"state": "toggle"}, confirm=True)
+
+        assert z2m.device(LAMP).light.is_on is False
+
+
+async def test_device_specific_toggle_values_are_confirmed_by_any_report() -> None:
+    fake = FakeZ2M(respond_to_commands=False)
+    flip = {
+        "type": "binary",
+        "name": "state",
+        "property": "state",
+        "access": 7,
+        "value_on": "ON",
+        "value_off": "OFF",
+        "value_toggle": "FLIP",
+    }
+    fake.add_device("relais", exposes=[flip, numeric("level", access=7)])
+    async with fake.client() as z2m, asyncio.TaskGroup() as tasks:
+        confirmation = tasks.create_task(
+            z2m.device("relais").set({"state": "FLIP", "level": 3}, confirm=True)
+        )
+        await fake.settle()
+        await fake.report("relais", {"state": "ON", "level": 2})
+        await fake.settle()
+        assert not confirmation.done()
+        await fake.report("relais", {"level": 3})
+        async with asyncio.timeout(1):
+            await confirmation
+
+
 async def test_raw_set_validates_known_keys(fake: FakeZ2M) -> None:
     async with fake.client() as z2m:
         presence = z2m.device(PRESENCE)

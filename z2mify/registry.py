@@ -14,7 +14,14 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from z2mify.capabilities import Capability, build_capabilities, shared_controls
-from z2mify.device import Device, DeviceCollection, Group, GroupMember
+from z2mify.device import (
+    Device,
+    DeviceCollection,
+    DeviceType,
+    Group,
+    GroupMember,
+    normalize_ieee,
+)
 from z2mify.errors import DeviceNotFound
 from z2mify.events import (
     AnyEvent,
@@ -53,7 +60,7 @@ class _BridgeDevice(BaseModel):
 
     ieee_address: str
     friendly_name: str
-    type: str = "Unknown"
+    type: DeviceType = DeviceType.UNKNOWN
     power_source: str | None = None
     supported: bool = True
     interview_completed: bool = True
@@ -106,7 +113,7 @@ class Registry:
         self._group_live: dict[int, LiveEntity] = {}
         self._by_name: dict[str, Device | Group] = {}
         self._pending_state: dict[str, tuple[dict[str, Any], datetime]] = {}
-        self._pending_availability: dict[str, bool | None] = {}
+        self._pending_availability: dict[str, bool] = {}
         self.devices_loaded = False
         self.groups_loaded = False
 
@@ -126,7 +133,7 @@ class Registry:
         if (name is None) == (ieee is None):
             raise TypeError("Pass exactly one of name or ieee")
         if ieee is not None:
-            found = self._devices.get(ieee.lower())
+            found = self._devices.get(normalize_ieee(ieee))
             if found is None:
                 raise DeviceNotFound(f"No device with IEEE address {ieee!r}")
             return found
@@ -162,7 +169,7 @@ class Registry:
             except ValidationError as error:
                 logger.warning("Skipping malformed device entry: %s", error)
                 continue
-            ieee = parsed.ieee_address.lower()
+            ieee = normalize_ieee(parsed.ieee_address)
             device_entries[ieee] = entry
             old = previous.get(ieee)
             if old is not None and self._device_entries.get(ieee) == entry:
@@ -237,6 +244,11 @@ class Registry:
         available = parse_availability(payload)
         if available is None:
             raise ValueError(f"Unknown availability payload {payload!r}")
+        return self._set_availability(name, available, at)
+
+    def _set_availability(
+        self, name: str, available: bool, at: datetime
+    ) -> list[AnyEvent]:
         entity = self._by_name.get(name)
         if entity is None:
             if len(self._pending_availability) < _MAX_PENDING:
@@ -295,7 +307,7 @@ class Registry:
                 )
             live.name = entry.friendly_name
             members = [
-                (self._devices.get(m.ieee_address.lower()), m.endpoint)
+                (self._devices.get(normalize_ieee(m.ieee_address)), m.endpoint)
                 for m in entry.members
             ]
             controls = shared_controls(
@@ -311,7 +323,7 @@ class Registry:
                 name=entry.friendly_name,
                 id=group_id,
                 members=tuple(
-                    GroupMember(ieee=m.ieee_address.lower(), endpoint=m.endpoint)
+                    GroupMember(ieee=m.ieee_address, endpoint=m.endpoint)
                     for m in entry.members
                 ),
                 capabilities=tuple(c.bound(live) for c in controls),
@@ -337,11 +349,7 @@ class Registry:
         events: list[AnyEvent] = []
         for name in [n for n in self._pending_availability if n in self._by_name]:
             available = self._pending_availability.pop(name)
-            events.extend(
-                self.apply_availability(
-                    name, {"state": "online" if available else "offline"}, at
-                )
-            )
+            events.extend(self._set_availability(name, available, at))
         for name in [n for n in self._pending_state if n in self._by_name]:
             payload, received_at = self._pending_state.pop(name)
             events.extend(self.apply_state(name, payload, received_at))

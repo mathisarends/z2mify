@@ -90,6 +90,7 @@ async def test_filters_by_device_group_and_event_class(fake: FakeZ2M) -> None:
         klima = z2m.device(KLIMA)
         by_device = z2m.events(device=klima)
         by_name = z2m.events(Temperature, device=KLIMA)
+        by_ieee = z2m.events(Temperature, device=klima.ieee.upper())
         by_group = z2m.events(group="wohnzimmer")
         availability = z2m.events(AvailabilityChanged)
         await fake.report(KLIMA, {"temperature": 20, "humidity": 40})
@@ -102,6 +103,9 @@ async def test_filters_by_device_group_and_event_class(fake: FakeZ2M) -> None:
             for e in await _drain(by_name)
             if isinstance(e, ValueChanged)
         ] == [Temperature]
+        assert [
+            e.device.name for e in await _drain(by_ieee) if isinstance(e, ValueChanged)
+        ] == [KLIMA]
         assert [
             e.device.name for e in await _drain(by_group) if isinstance(e, ValueChanged)
         ] == ["wohnzimmer/stehlampe"]

@@ -1,3 +1,4 @@
+from collections.abc import Container
 from datetime import timedelta
 from typing import Any
 
@@ -5,15 +6,20 @@ import pytest
 
 from tests.conftest import AT
 from z2mify import (
+    Access,
     AvailabilityChanged,
     Battery,
     CapabilityNotSupported,
     CapabilityType,
+    ColorMode,
     Contact,
+    Device,
     DeviceAdded,
     DeviceNotFound,
     DeviceRemoved,
     DeviceRenamed,
+    DeviceType,
+    ExposeType,
     Humidity,
     Illuminance,
     LinkQuality,
@@ -26,7 +32,7 @@ from z2mify import (
     ValueChanged,
 )
 from z2mify.registry import Registry
-from z2mify.testing import switch
+from z2mify.testing import numeric, switch
 
 KLIMA = "arbeitszimmer/klima"
 
@@ -69,6 +75,62 @@ def test_keeps_registry_metadata(registry: Registry) -> None:
         "EndDevice",
     )
     assert klima.room == "arbeitszimmer"
+    assert klima.type is DeviceType.END_DEVICE
+
+
+def test_unknown_device_types_still_load(bridge_devices: list[dict[str, Any]]) -> None:
+    bridge_devices[1]["type"] = "SomethingNew"
+    registry = Registry(commander=None, rooms=None)
+    registry.apply_devices(bridge_devices, AT)
+
+    device = registry.device(bridge_devices[1]["friendly_name"])
+
+    assert device.type is DeviceType.UNKNOWN
+    assert not device.is_coordinator
+
+
+def test_ieee_addresses_match_in_any_case(bridge_devices: list[dict[str, Any]]) -> None:
+    registry = Registry(commander=None, rooms={"0x00158D0000000005": "eingang"})
+    registry.apply_devices(bridge_devices, AT)
+
+    assert registry.device("flur/tuer").room == "eingang"
+    known: Container[object] = registry.devices
+    assert "0x00158D0000000002" in known
+    assert "0x00158d0000000002" in known
+    assert "0x00158d00000000ff" not in known
+    assert Device(name="x", ieee="0x00158D00000000AB", type="Router").ieee == (
+        "0x00158d00000000ab"
+    )
+
+
+def test_typed_capabilities_win_over_raw_features_of_the_same_name() -> None:
+    registry = Registry(commander=None, rooms=None)
+    registry.apply_devices(
+        [
+            {
+                "ieee_address": "0x0000000000000001",
+                "friendly_name": "flur/licht",
+                "type": "EndDevice",
+                "definition": {
+                    "exposes": [
+                        numeric("illuminance"),
+                        numeric("illuminance_lux", unit="lx"),
+                    ]
+                },
+            }
+        ],
+        AT,
+    )
+    registry.apply_state(
+        "flur/licht", {"illuminance": 30000, "illuminance_lux": 120}, AT
+    )
+
+    device = registry.device("flur/licht")
+
+    assert [r.name for r in device.raw_features] == ["illuminance"]
+    assert device.illuminance.value == 120
+    assert device.state.values == {"illuminance": 120}
+    assert device.state.raw["illuminance"] == 30000
 
 
 def test_looks_devices_up_by_name_or_ieee(registry: Registry) -> None:
@@ -113,6 +175,11 @@ def test_preserves_unknown_exposes_as_raw_features(registry: Registry) -> None:
     }
     fading = next(r for r in presence.raw_features if r.name == "fading_time")
     assert (fading.expose_type, fading.unit, fading.access) == ("numeric", "s", 3)
+    assert fading.expose_type is ExposeType.NUMERIC
+    assert fading.access is Access.PUBLISHED | Access.SETTABLE
+    restored = RawFeature.model_validate_json(fading.model_dump_json())
+    assert restored.expose_type is ExposeType.NUMERIC
+    assert restored.access is fading.access
 
 
 def test_maps_plugs_to_switch_and_power_meter(registry: Registry) -> None:
@@ -155,7 +222,8 @@ def test_maps_lights_with_ranges_in_device_units(registry: Registry) -> None:
     assert lamp.color_temp_range == (150, 500)
     assert lamp.kelvin_range == (2000, 6667)
     assert lamp.color_key == "color"
-    assert lamp.color_modes == ("xy", "hs")
+    assert lamp.color_modes == (ColorMode.XY, ColorMode.HS)
+    assert all(isinstance(mode, ColorMode) for mode in lamp.color_modes)
 
 
 def test_absent_capabilities_raise(registry: Registry) -> None:

@@ -5,7 +5,7 @@ import secrets
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import Any, Self
+from typing import Any, Self, get_args
 
 from pydantic import JsonValue
 
@@ -22,7 +22,7 @@ from z2mify.events import (
     Handler,
     Kind,
 )
-from z2mify.live import Commander
+from z2mify.live import Command, Commander
 from z2mify.registry import Registry
 from z2mify.rooms import RoomResolver
 from z2mify.transport import BrokerAddress, Message, MqttTransport, Session, Transport
@@ -30,7 +30,7 @@ from z2mify.transport import BrokerAddress, Message, MqttTransport, Session, Tra
 logger = logging.getLogger(__name__)
 
 _AVAILABILITY_SUFFIX = "/availability"
-_COMMAND_SUFFIXES = ("/set", "/get")
+_COMMANDS: tuple[Command, ...] = get_args(Command.__value__)
 # After `bridge/devices` arrives, wait this long at most for `bridge/groups`
 # and the end of the retained burst, so callers start with a full cache.
 _SETTLE_SECONDS = 2.0
@@ -245,7 +245,7 @@ class Z2M(Commander):
         return self._bus.subscribe(event_filter, handler)
 
     async def publish_command(
-        self, name: str, command: str, payload: Mapping[str, JsonValue]
+        self, name: str, command: Command, payload: Mapping[str, JsonValue]
     ) -> None:
         session = self._session
         if session is None:
@@ -328,10 +328,9 @@ class Z2M(Commander):
         if relative.endswith(_AVAILABILITY_SUFFIX):
             name = relative.removesuffix(_AVAILABILITY_SUFFIX)
             return registry.apply_availability(name, _availability(payload), at)
-        if (
-            relative.endswith(_COMMAND_SUFFIXES)
-            or "/set/" in relative
-            or "/get/" in relative
+        if any(
+            relative.endswith(f"/{command}") or f"/{command}/" in relative
+            for command in _COMMANDS
         ):
             return []
         return registry.apply_state(relative, json.loads(payload), at)

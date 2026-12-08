@@ -29,7 +29,7 @@ from z2mify.capabilities import (
     PowerMeter,
     PowerReading,
 )
-from z2mify.device import Device, DeviceState, Group
+from z2mify.device import Device, DeviceState, Group, identifies
 
 logger = logging.getLogger(__name__)
 
@@ -253,10 +253,7 @@ class EventFilter:
             return True
         if isinstance(self.device, Device) and device.ieee != self.device.ieee:
             return False
-        if isinstance(self.device, str) and self.device not in (
-            device.name,
-            device.ieee,
-        ):
+        if isinstance(self.device, str) and not identifies(self.device, device):
             return False
         if self.room is not None and device.room != self.room:
             return False

@@ -27,12 +27,13 @@ from z2mify.exposes import (
     CompositeExpose,
     Expose,
     ExposedFeature,
+    ExposeType,
     LightExpose,
     NumericExpose,
     SwitchExpose,
     keyed,
 )
-from z2mify.live import Expectation, LiveEntity
+from z2mify.live import Expectation, LiveEntity, expect_value
 
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 # Z2M reports brightness and mireds as the device rounds them.
@@ -57,6 +58,13 @@ class CapabilityType(StrEnum):
     RAW = "raw"
 
 
+class ColorMode(StrEnum):
+    """A colour space a light accepts, from its `color_xy` / `color_hs` expose."""
+
+    XY = "xy"
+    HS = "hs"
+
+
 class Capability(BaseModel):
     """Base class of every capability.
 
@@ -69,7 +77,7 @@ class Capability(BaseModel):
     type: CapabilityType
 
     endpoint: str | None = None
-    access: int = Access.PUBLISHED
+    access: Access = Access.PUBLISHED
 
     _live: LiveEntity = PrivateAttr(default_factory=lambda: LiveEntity(""))
 
@@ -104,8 +112,8 @@ class Capability(BaseModel):
     def _raw(self, key: str | None) -> Any:
         return None if key is None else self._live.values.get(key)
 
-    def _require_writable(self, key: str | None, access: int) -> str:
-        if key is None or not access & Access.SETTABLE:
+    def _require_writable(self, key: str | None, access: Access) -> str:
+        if key is None or Access.SETTABLE not in access:
             raise CapabilityNotWritable(f"{self.name} is read-only")
         return key
 
@@ -239,7 +247,7 @@ class Switch(Capability):
     async def _send(self, wanted: JsonValue, *, confirm: bool) -> None:
         key = self._require_writable(self.key, self.access)
         await self._live.send(
-            {key: wanted}, expect={key: _equals(wanted)}, confirm=confirm
+            {key: wanted}, expect={key: expect_value(wanted)}, confirm=confirm
         )
 
 
@@ -273,7 +281,7 @@ class Light(Capability):
     color_temp_key: str | None = None
     color_temp_range: tuple[int, int] | None = None
     color_key: str | None = None
-    color_modes: tuple[str, ...] = ()
+    color_modes: tuple[ColorMode, ...] = ()
 
     @property
     def keys(self) -> tuple[str, ...]:
@@ -336,7 +344,7 @@ class Light(Capability):
         """
         state_key = self._require_writable(self.state_key, self.access)
         payload: dict[str, JsonValue] = {state_key: self.value_on}
-        expect: dict[str, Expectation] = {state_key: _equals(self.value_on)}
+        expect: dict[str, Expectation] = {state_key: expect_value(self.value_on)}
         if brightness is not None:
             key, raw = self._brightness_payload(brightness)
             payload[key] = raw
@@ -359,7 +367,7 @@ class Light(Capability):
         payload: dict[str, JsonValue] = {state_key: self.value_off}
         _add_transition(payload, transition)
         await self._live.send(
-            payload, expect={state_key: _equals(self.value_off)}, confirm=confirm
+            payload, expect={state_key: expect_value(self.value_off)}, confirm=confirm
         )
 
     async def toggle(
@@ -464,7 +472,7 @@ class RawFeature(Capability):
     type: Literal[CapabilityType.RAW] = CapabilityType.RAW
 
     feature: str
-    expose_type: str
+    expose_type: Annotated[ExposeType | str, Field(union_mode="left_to_right")]
     key: str | None = None
     unit: str | None = None
 
@@ -517,7 +525,7 @@ def shared_controls(members: Sequence[Sequence[Capability]]) -> list[Capability]
         return []
     shared: list[Capability] = []
     switches = [find_default(caps, Switch) for caps in members]
-    if all(s is not None and s.access & Access.SETTABLE for s in switches):
+    if all(s is not None and Access.SETTABLE in s.access for s in switches):
         shared.append(Switch(key="state", access=Access.PUBLISHED | Access.SETTABLE))
     lights = [find_default(caps, Light) for caps in members]
     present = [light for light in lights if light is not None]
@@ -577,6 +585,10 @@ _BINARY_SENSORS: Mapping[str, type[Occupancy | Contact]] = {
     "contact": Contact,
 }
 _POWER_FEATURES = ("power", "energy", "voltage", "current")
+_COLOR_MODES: Mapping[str, ColorMode] = {
+    "color_xy": ColorMode.XY,
+    "color_hs": ColorMode.HS,
+}
 
 
 class _Builder:
@@ -631,7 +643,10 @@ class _Builder:
                 PowerMeter(
                     endpoint=endpoint,
                     access=_union_access(found.values()),
-                    **{f"{name}_key": e.key for name, e in found.items()},
+                    power_key=_key_of(found.get("power")),
+                    energy_key=_key_of(found.get("energy")),
+                    voltage_key=_key_of(found.get("voltage")),
+                    current_key=_key_of(found.get("current")),
                 )
             )
         return self.capabilities, self.raw
@@ -657,7 +672,7 @@ class _Builder:
         state: BinaryExpose | None = None
         brightness: NumericExpose | None = None
         color_temp: NumericExpose | None = None
-        colors: list[CompositeExpose] = []
+        colors: list[tuple[CompositeExpose, ColorMode]] = []
         others: list[Expose] = []
         for feature in expose.features:
             match feature:
@@ -667,8 +682,8 @@ class _Builder:
                     brightness = feature
                 case NumericExpose(name="color_temp"):
                     color_temp = feature
-                case CompositeExpose(name="color_xy" | "color_hs"):
-                    colors.append(feature)
+                case CompositeExpose(name=str(name)) if name in _COLOR_MODES:
+                    colors.append((feature, _COLOR_MODES[name]))
                 case _:
                     others.append(feature)
         if state is None or state.key is None:
@@ -681,14 +696,12 @@ class _Builder:
                 state_key=state.key,
                 value_on=state.value_on,
                 value_off=state.value_off,
-                brightness_key=brightness.key if brightness else None,
+                brightness_key=_key_of(brightness),
                 brightness_range=_int_range(brightness, default=(0, 254)),
-                color_temp_key=color_temp.key if color_temp else None,
+                color_temp_key=_key_of(color_temp),
                 color_temp_range=_int_range(color_temp, default=None),
-                color_key=colors[0].key if colors else None,
-                color_modes=tuple(
-                    (c.name or "").removeprefix("color_") for c in colors
-                ),
+                color_key=colors[0][0].key if colors else None,
+                color_modes=tuple(mode for _, mode in colors),
             )
         )
         for feature in others:
@@ -735,8 +748,12 @@ def _int_range(
             return default
 
 
-def _union_access(exposes: Iterable[ExposedFeature]) -> int:
-    access = 0
+def _key_of(expose: ExposedFeature | None) -> str | None:
+    return None if expose is None else expose.key
+
+
+def _union_access(exposes: Iterable[ExposedFeature]) -> Access:
+    access = Access(0)
     for expose in exposes:
         access |= expose.access
     return access
@@ -760,10 +777,6 @@ def _float(raw: object) -> float | None:
         if isinstance(raw, int | float) and not isinstance(raw, bool)
         else None
     )
-
-
-def _equals(wanted: JsonValue) -> Expectation:
-    return lambda actual: bool(actual == wanted)
 
 
 def _near(wanted: int) -> Expectation:

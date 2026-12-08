@@ -11,7 +11,9 @@ import sys
 from collections.abc import Coroutine, Sequence
 from typing import Any
 
-from z2mify.capabilities import Capability
+from pydantic import BaseModel
+
+from z2mify.capabilities import Capability, NumericSensor
 from z2mify.client import Z2M
 from z2mify.device import Device
 from z2mify.errors import Z2MError
@@ -65,12 +67,12 @@ def _describe(device: Device) -> str:
 
 def _value(capability: Capability) -> str:
     value = capability.value
-    if hasattr(value, "model_dump"):
+    if isinstance(value, BaseModel):
         shown = {k: v for k, v in value.model_dump().items() if v is not None}
         return ", ".join(f"{k}={v}" for k, v in shown.items()) or "-"
-    unit = getattr(capability, "unit", None)
     if value is None:
         return "-"
+    unit = capability.unit if isinstance(capability, NumericSensor) else None
     return f"{value} {unit}" if unit else str(value)
 
 
