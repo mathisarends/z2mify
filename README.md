@@ -70,13 +70,16 @@ Without a context manager, use `await z2m.connect()` and `await z2m.close()`.
 
 Lost connections are retried with exponential backoff (1 s up to 30 s). After a
 reconnect the registry and state refresh from retained messages, and the event
-stream reports `ConnectionLost` and `ConnectionRestored`.
+stream reports `ConnectionLost` and `ConnectionRestored`. Until the broker has
+replayed them, devices and state still show what was known before the outage;
+`Resynced` follows once they are current again.
 
 `z2m.connected` is about the broker. Zigbee2MQTT itself can stop or crash while
 the broker stays up; then no reports arrive, but cached values and device
 availability keep their last state. `z2m.bridge_online` follows Zigbee2MQTT's
-retained `bridge/state` (`None` until it is known), and `BridgeStateChanged`
-reports every change.
+retained `bridge/state` (`None` until it is known and while the broker is
+unreachable), and `BridgeStateChanged` reports every change, including the
+first report after a reconnect.
 
 ## Devices and capabilities
 
@@ -155,6 +158,7 @@ unsubscribe = z2m.on(Contact, handler)  # sync or async handler
 | `AvailabilityChanged` | a device goes online or offline |
 | `DeviceAdded` / `DeviceRemoved` / `DeviceRenamed` | the registry changes |
 | `ConnectionLost` / `ConnectionRestored` | the broker connection drops or returns |
+| `Resynced` | the broker replayed the retained messages after a reconnect |
 | `BridgeStateChanged` | Zigbee2MQTT itself goes online or offline (`online`) |
 
 Every state message gives one `StateReported` first, then one `ValueChanged`
@@ -203,7 +207,7 @@ async for event in z2m.events(device="office/climate"):
             print(f"{device.name}: {old} -> {new} {unit}")
         case AvailabilityChanged(device, available):
             print(device.name, "online" if available else "offline")
-        case ConnectionLost() | ConnectionRestored():
+        case ConnectionLost() | ConnectionRestored() | Resynced():
             print(event.type)
 ```
 

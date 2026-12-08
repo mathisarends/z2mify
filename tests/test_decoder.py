@@ -207,6 +207,17 @@ def test_reports_changes_of_the_bridge_state() -> None:
     assert decoder.bridge_online is False
 
 
+def test_forgotten_bridge_state_is_reported_again() -> None:
+    decoder = Decoder()
+    decoder.feed("zigbee2mqtt/bridge/state", b'{"state": "online"}', at=AT)
+
+    decoder.forget_bridge_state()
+
+    assert decoder.bridge_online is None
+    events = decoder.feed("zigbee2mqtt/bridge/state", b'{"state": "online"}', at=AT)
+    assert events == [BridgeStateChanged(at=AT, online=True)]
+
+
 def test_bridge_state_is_unknown_until_reported(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

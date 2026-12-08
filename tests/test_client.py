@@ -13,6 +13,8 @@ from z2mify import (
     DeviceAdded,
     DeviceNotFound,
     NotReady,
+    Resynced,
+    StateReported,
     Z2MError,
 )
 from z2mify.testing import FakeZ2M, numeric
@@ -233,6 +235,53 @@ async def test_follows_the_zigbee2mqtt_bridge_state(fake: FakeZ2M) -> None:
         assert z2m.connected
         by_device.close()
         assert [e async for e in by_device] == []
+
+
+async def test_forgets_the_bridge_state_while_disconnected(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        lost = z2m.events(ConnectionLost)
+        bridge = z2m.events(BridgeStateChanged)
+        fake.online = False
+        await fake.drop_connections()
+
+        async with asyncio.timeout(1):
+            await anext(lost)
+        assert z2m.bridge_online is None
+
+        fake.online = True
+        async with asyncio.timeout(2):
+            event = await anext(bridge)
+        assert event == BridgeStateChanged(at=event.at, online=True)
+        assert z2m.bridge_online is True
+    assert z2m.bridge_online is None
+
+
+async def test_resynced_follows_the_retained_messages_of_a_reconnect(
+    fake: FakeZ2M,
+) -> None:
+    async with fake.client() as z2m:
+        stream = z2m.events()
+        fake.online = False
+        await fake.drop_connections()
+        await fake.report(KLIMA, {"temperature": 18.0})
+        fake.online = True
+
+        events = []
+        async with asyncio.timeout(2):
+            async for event in stream:
+                events.append(event)
+                if isinstance(event, Resynced):
+                    break
+        assert z2m.device(KLIMA).temperature.value == 18.0
+        assert z2m.bridge_online is True
+
+    types = [type(event) for event in events]
+    assert types[:2] == [ConnectionLost, ConnectionRestored]
+    assert types.count(Resynced) == 1
+    assert BridgeStateChanged in types
+    assert any(
+        isinstance(event, StateReported) and event.retained for event in events[2:-1]
+    )
 
 
 async def test_bridge_state_is_unknown_until_zigbee2mqtt_reports_it() -> None:
