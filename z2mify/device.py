@@ -30,6 +30,7 @@ from z2mify.capabilities import (
     LinkQuality,
     Occupancy,
     PowerMeter,
+    Presence,
     Pressure,
     RawFeature,
     Switch,
@@ -242,6 +243,10 @@ class Device(_Controllable):
     @property
     def occupancy(self) -> Occupancy:
         return self.get(Occupancy)
+
+    @property
+    def presence(self) -> Presence:
+        return self.get(Presence)
 
     @property
     def illuminance(self) -> Illuminance:
