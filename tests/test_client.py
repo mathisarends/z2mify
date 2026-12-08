@@ -6,6 +6,7 @@ import pytest
 from tests.conftest import AT
 from z2mify import (
     Z2M,
+    BridgeStateChanged,
     ConnectionFailed,
     ConnectionLost,
     ConnectionRestored,
@@ -215,6 +216,32 @@ async def test_reconnects_and_refreshes_from_retained_messages(fake: FakeZ2M) ->
         assert z2m.connected
         await fake.settle()
         assert z2m.device(KLIMA).temperature.value == 18.0
+
+
+async def test_follows_the_zigbee2mqtt_bridge_state(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        bridge = z2m.events(BridgeStateChanged)
+        by_device = z2m.events(BridgeStateChanged, device=KLIMA)
+        assert z2m.bridge_online is True
+
+        await fake.set_bridge_state(online=False)
+
+        async with asyncio.timeout(1):
+            event = await anext(bridge)
+        assert event == BridgeStateChanged(at=event.at, online=False)
+        assert z2m.bridge_online is False
+        assert z2m.connected
+        by_device.close()
+        assert [e async for e in by_device] == []
+
+
+async def test_bridge_state_is_unknown_until_zigbee2mqtt_reports_it() -> None:
+    fake = FakeZ2M(publish_registry=False)
+    fake.publish("zigbee2mqtt/bridge/devices", b"[]", retain=True)
+    fake.publish("zigbee2mqtt/bridge/groups", b"[]", retain=True)
+
+    async with fake.client() as z2m:
+        assert z2m.bridge_online is None
 
 
 async def test_stamps_events_with_the_injected_clock(fake: FakeZ2M) -> None:

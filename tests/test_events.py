@@ -8,6 +8,7 @@ from pydantic import TypeAdapter
 from z2mify import (
     AnyEvent,
     AvailabilityChanged,
+    BridgeStateChanged,
     ConnectionLost,
     ConnectionRestored,
     Contact,
@@ -302,7 +303,12 @@ def _describe(event: AnyEvent) -> str:
             return f"{event.type}: {device.name}"
         case DeviceRenamed(device, old_name):
             return f"{old_name} -> {device.name}"
-        case StateReported() | ConnectionLost() | ConnectionRestored():
+        case (
+            StateReported()
+            | ConnectionLost()
+            | ConnectionRestored()
+            | BridgeStateChanged()
+        ):
             return str(event.type)
         case _:
             assert_never(event)

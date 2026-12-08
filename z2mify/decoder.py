@@ -6,8 +6,8 @@ from datetime import datetime
 from typing import Any, get_args
 
 from z2mify.device import Device, DeviceCollection, Group
-from z2mify.events import AnyEvent
-from z2mify.live import Command, Commander
+from z2mify.events import AnyEvent, BridgeStateChanged
+from z2mify.live import Command, Commander, parse_availability
 from z2mify.registry import Registry
 from z2mify.rooms import RoomResolver
 
@@ -44,6 +44,7 @@ class Decoder:
     ) -> None:
         self.base_topic = base_topic.rstrip("/")
         self._registry = Registry(commander=commander, rooms=rooms)
+        self._bridge_online: bool | None = None
 
     @property
     def devices(self) -> DeviceCollection:
@@ -68,6 +69,11 @@ class Decoder:
 
     def rooms(self) -> list[str]:
         return self._registry.rooms()
+
+    @property
+    def bridge_online(self) -> bool | None:
+        """Whether Zigbee2MQTT is running, from `bridge/state`; `None` until known."""
+        return self._bridge_online
 
     @property
     def devices_loaded(self) -> bool:
@@ -114,6 +120,8 @@ class Decoder:
             return registry.apply_devices(json.loads(payload), at)
         if relative == "bridge/groups":
             return registry.apply_groups(json.loads(payload), at)
+        if relative == "bridge/state":
+            return self._set_bridge_state(_availability(payload), at)
         if relative.startswith("bridge/"):
             return []
         if registry.is_known(relative):
@@ -133,6 +141,15 @@ class Decoder:
         return registry.apply_state(
             relative, json.loads(payload), at, retained=retained
         )
+
+    def _set_bridge_state(self, payload: object, at: datetime) -> list[AnyEvent]:
+        online = parse_availability(payload)
+        if online is None:
+            raise ValueError(f"Unknown bridge state {payload!r}")
+        if online == self._bridge_online:
+            return []
+        self._bridge_online = online
+        return [BridgeStateChanged(at=at, online=online)]
 
 
 def _availability(payload: bytes) -> Any:

@@ -20,6 +20,10 @@ All notable changes to this project are documented here. The format follows
   `retained` and a typed `value(kind, endpoint)` lookup. Unfiltered streams and
   handlers receive it as well.
 
+- `BridgeStateChanged` and `Z2M.bridge_online` report whether Zigbee2MQTT
+  itself is running, from its retained `bridge/state`, also while the broker
+  stays up. `FakeZ2M` reports itself online and offers `set_bridge_state()`.
+
 ### Deprecated
 
 - `include_unchanged` on `events()` and `on()`. Subscribe to `StateReported`,
