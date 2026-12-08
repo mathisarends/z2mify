@@ -39,6 +39,10 @@ architecture:
       modules: [z2mify.testing]
       may_depend_on: [model, transport, client]
       third_party: {default: deny, allow: [pydantic, aiomqtt]}
+    cli:
+      modules: [z2mify.cli, z2mify.__main__]
+      may_depend_on: [model, transport, client]
+      third_party: {default: deny, allow: [pydantic, aiomqtt]}
     api:
       modules: [z2mify]
       may_depend_on: [model, transport, client]
