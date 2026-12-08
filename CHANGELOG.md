@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
 ### Added
 
 - `z2mify.transport` is documented as public API: `Transport`, `Session`,
@@ -13,6 +15,9 @@ All notable changes to this project are documented here. The format follows
 - `Resynced`, emitted after `ConnectionRestored` once the broker has replayed
   the retained messages, so devices, state and `bridge_online` are current
   again.
+
+### Changed
+
 - `ConnectionLost.reason`, the message of the error that ended the session,
   so applications can record it without hooking into `logging`. The field
   is required, so a `ConnectionLost` built by hand or serialized by an earlier
@@ -137,7 +142,8 @@ All notable changes to this project are documented here. The format follows
 - Confirmed commands require fresh reports of the expected properties,
   including the requested light color.
 
-[Unreleased]: https://github.com/mathisarends/z2mify/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/mathisarends/z2mify/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/mathisarends/z2mify/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mathisarends/z2mify/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mathisarends/z2mify/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mathisarends/z2mify/releases/tag/v0.1.0
