@@ -148,6 +148,10 @@ unsubscribe = z2m.on(Contact, handler)  # sync or async handler
 | `DeviceAdded` / `DeviceRemoved` / `DeviceRenamed` | the registry changes |
 | `ConnectionLost` / `ConnectionRestored` | the broker connection drops or returns |
 
+Device events carry `device_state`, the device's state right after the event,
+so a queued event still shows the values it was emitted with. `event.device`
+is the live device: it reads the current state and sends commands.
+
 Filter with capability or event classes as positional arguments, and with
 `device=`, `room=`, `group=` and `event=`. Filters combine with AND. Identical
 reports produce no `ValueChanged` unless you pass `include_unchanged=True`,
