@@ -15,11 +15,13 @@ from z2mify import (
     DeviceRemoved,
     DeviceRenamed,
     Event,
+    Illuminance,
     Light,
     LightState,
     Occupancy,
     PowerMeter,
     PowerReading,
+    StateReported,
     Temperature,
     ValueChanged,
 )
@@ -77,12 +79,58 @@ async def test_streams_value_changes_filtered_by_capability_and_room(
 async def test_skips_identical_reports_unless_asked(fake: FakeZ2M) -> None:
     async with fake.client() as z2m:
         changes = z2m.events(Occupancy)
-        reports = z2m.events(Occupancy, include_unchanged=True)
+        with pytest.warns(DeprecationWarning, match="StateReported"):
+            reports = z2m.events(Occupancy, include_unchanged=True)
         for _ in range(3):
             await fake.report(MOTION, {"occupancy": True})
 
         assert len(await _drain(changes)) == 1
         assert len(await _drain(reports)) == 3
+
+
+async def test_reports_each_message_whole_before_its_value_changes(
+    fake: FakeZ2M,
+) -> None:
+    async with fake.client() as z2m:
+        stream = z2m.events(device=MOTION)
+        await fake.report(MOTION, {"occupancy": True, "illuminance": 40})
+        await fake.report(MOTION, {"occupancy": True})
+
+        events = await _drain(stream)
+
+    first, *changes, repeat = events
+    assert isinstance(first, StateReported)
+    assert first.payload == {"occupancy": True, "illuminance": 40}
+    assert set(first.changed) == {"occupancy", "illuminance"}
+    assert (first.value(Occupancy), first.value(Illuminance)) == (True, 40.0)
+    assert [type(e) for e in changes] == [ValueChanged, ValueChanged]
+    assert isinstance(repeat, StateReported)
+    assert repeat.changed == ()
+    assert repeat.value(Illuminance) == 40.0
+
+
+async def test_reported_values_are_the_ones_of_that_message(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        stream = z2m.events(StateReported, device=KLIMA)
+        await fake.report(KLIMA, {"temperature": 20.0})
+        await fake.report(KLIMA, {"temperature": 21.0})
+
+        reports = [e for e in await _drain(stream) if isinstance(e, StateReported)]
+
+    assert [r.value(Temperature) for r in reports] == [20.0, 21.0]
+    assert [r.value(Contact) for r in reports] == [None, None]
+
+
+async def test_rejects_value_lookups_by_non_capability_classes(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        stream = z2m.events(StateReported, device=KLIMA)
+        await fake.report(KLIMA, {"temperature": 20.0})
+        report = (await _drain(stream))[0]
+
+    assert isinstance(report, StateReported)
+    with pytest.raises(TypeError, match="capability class"):
+        # A class without a capability's `value` is the input under test.
+        report.value(LightState)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
 
 async def test_filters_by_device_group_and_event_class(fake: FakeZ2M) -> None:
@@ -97,7 +145,12 @@ async def test_filters_by_device_group_and_event_class(fake: FakeZ2M) -> None:
         await fake.report("wohnzimmer/stehlampe", {"state": "ON"})
         await fake.set_availability(KLIMA, online=False)
 
-        assert len(await _drain(by_device)) == 3
+        assert [type(e) for e in await _drain(by_device)] == [
+            StateReported,
+            ValueChanged,
+            ValueChanged,
+            AvailabilityChanged,
+        ]
         assert [
             type(e.capability)
             for e in await _drain(by_name)
@@ -249,7 +302,7 @@ def _describe(event: AnyEvent) -> str:
             return f"{event.type}: {device.name}"
         case DeviceRenamed(device, old_name):
             return f"{old_name} -> {device.name}"
-        case ConnectionLost() | ConnectionRestored():
+        case StateReported() | ConnectionLost() | ConnectionRestored():
             return str(event.type)
         case _:
             assert_never(event)
@@ -264,6 +317,7 @@ async def test_events_dispatch_with_match(fake: FakeZ2M) -> None:
         lines = [_describe(e) for e in await _drain(stream)]
 
     assert lines == [
+        "state_reported",
         "arbeitszimmer/klima: None -> 21.0 °C",
         "arbeitszimmer/klima: humidity = 40.0",
         "arbeitszimmer/klima available=True",
@@ -284,9 +338,11 @@ async def test_events_round_trip_through_json(fake: FakeZ2M) -> None:
     assert [type(e) for e in received] == [type(e) for e in sent]
     match received:
         case [
+            StateReported(_, {"temperature": 19.5}) as report,
             ValueChanged(_, Temperature() as capability, None, 19.5),
             DeviceRenamed(device, old_name),
         ]:
+            assert report.value(Temperature) == 19.5
             assert capability.key == "temperature"
             assert (device.name, old_name) == ("flur/haustuer", DOOR)
         case _:

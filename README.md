@@ -143,12 +143,30 @@ unsubscribe = z2m.on(Contact, handler)  # sync or async handler
 
 | Event | Emitted when |
 | --- | --- |
+| `StateReported` | a device publishes a state message (`device`, `payload`, `changed`, `at`) |
 | `ValueChanged` | a capability value changes (`device`, `capability`, `old`, `new`, `at`) |
 | `AvailabilityChanged` | a device goes online or offline |
 | `DeviceAdded` / `DeviceRemoved` / `DeviceRenamed` | the registry changes |
 | `ConnectionLost` / `ConnectionRestored` | the broker connection drops or returns |
 
-`ValueChanged` and `AvailabilityChanged` carry `retained`. It is `True` when
+Every state message gives one `StateReported` first, then one `ValueChanged`
+per capability whose value it changed. Use `StateReported` when a decision
+needs several values of the same message, or every report even if nothing
+changed, like an occupancy sensor that repeats `true` for each movement:
+
+```python
+async for report in z2m.events(StateReported, device="hall/motion"):
+    if report.value(Occupancy) and (report.value(Illuminance) or 0) < 30:
+        await z2m.group("hall").light.turn_on()
+```
+
+`report.value(kind)` is the typed value after that message, `None` if the
+device lacks the capability. `report.changed` names the capabilities the
+message changed (`"occupancy"`, `"switch_left"`). Zigbee2MQTT publishes the
+device's whole cached state by default (`advanced.cache_state`), so `payload`
+usually repeats older values too.
+
+`StateReported`, `ValueChanged` and `AvailabilityChanged` carry `retained`. It is `True` when
 the broker replayed a retained message, as it does on every (re)connect, so the
 value may be hours old: a retained `occupancy: true` does not mean someone
 just moved. The state cache takes retained values like any other.
@@ -158,9 +176,8 @@ so a queued event still shows the values it was emitted with. `event.device`
 is the live device: it reads the current state and sends commands.
 
 Filter with capability or event classes as positional arguments, and with
-`device=`, `room=`, `group=` and `event=`. Filters combine with AND. Identical
-reports produce no `ValueChanged` unless you pass `include_unchanged=True`,
-which helps with occupancy sensors that re-send `true`. Each stream has its own
+`device=`, `room=`, `group=` and `event=`. Filters combine with AND.
+Capability filters select `ValueChanged` events only. Each stream has its own
 bounded queue (`maxsize=1000`); on overflow the oldest events are dropped, so a
 slow consumer never blocks the client.
 

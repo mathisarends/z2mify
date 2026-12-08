@@ -8,12 +8,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from types import TracebackType
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Protocol, Self
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    JsonValue,
     ModelWrapValidatorHandler,
     ValidationInfo,
     field_validator,
@@ -29,11 +30,13 @@ from z2mify.capabilities import (
     PowerReading,
 )
 from z2mify.device import Device, DeviceState, Group, identifies
+from z2mify.live import LiveEntity
 
 logger = logging.getLogger(__name__)
 
 
 class EventType(StrEnum):
+    STATE_REPORTED = "state_reported"
     VALUE_CHANGED = "value_changed"
     AVAILABILITY_CHANGED = "availability_changed"
     DEVICE_ADDED = "device_added"
@@ -93,8 +96,58 @@ class _DeviceEvent(Event):
         return event.model_copy(update=updates)
 
 
+class _Valued[T](Protocol):
+    @property
+    def value(self) -> T:
+        """The capability's typed value."""
+
+
+# An alias, because inside an event class `type` names the discriminator field.
+type _ValueKind[T] = type[_Valued[T]]
+
+
+class StateReported(_DeviceEvent):
+    """One state message from a device, emitted before its `ValueChanged` events.
+
+    Zigbee2MQTT publishes the device's whole cached state by default
+    (`advanced.cache_state`), so `payload` usually repeats older values as
+    well; `changed` names the capabilities whose value this message changed.
+    """
+
+    __match_args__ = ("device", "payload")
+
+    type: Literal[EventType.STATE_REPORTED] = EventType.STATE_REPORTED
+    payload: dict[str, JsonValue]
+    """The message as Zigbee2MQTT published it."""
+    changed: tuple[str, ...] = ()
+    """Names of the capabilities whose value changed, e.g. `switch_l1`."""
+    retained: bool = False
+    """From a retained message the broker replayed on (re)connect: possibly old."""
+
+    def value[T](self, kind: _ValueKind[T], endpoint: str | None = None) -> T | None:
+        """The typed value of the device's `kind` capability after this message.
+
+        `None` when the device has no such capability or no value for it yet.
+        """
+        if not issubclass(kind, Capability):
+            raise TypeError(f"Expected a capability class, got {kind!r}")
+        capability_kind: type[Capability] = kind
+        if not self.device.has(capability_kind, endpoint):
+            return None
+        # Read the values of this message, not the device's current ones.
+        snapshot = LiveEntity(self.device.name)
+        snapshot.values.update(self.device_state.raw)
+        capability = self.device.get(capability_kind, endpoint).model_copy()
+        value: T = capability.bound(snapshot).value
+        return value
+
+
 class ValueChanged[T](_DeviceEvent):
-    """A capability value changed (or was reported, with `include_unchanged`)."""
+    """A capability value changed (or was reported, with `include_unchanged`).
+
+    One message gives one `ValueChanged` per capability it touched, after the
+    `StateReported` for the whole message.
+    """
 
     __match_args__ = ("device", "capability", "old", "new")
 
@@ -158,9 +211,10 @@ class ConnectionRestored(Event):
 
 
 type AnyEvent = Annotated[
+    StateReported
     # The bare class, not ValueChanged[Any]: events are created unparametrised
     # and pydantic treats ValueChanged[Any] as a distinct subclass.
-    ValueChanged  # type: ignore[type-arg]
+    | ValueChanged  # type: ignore[type-arg]
     | AvailabilityChanged
     | DeviceAdded
     | DeviceRemoved

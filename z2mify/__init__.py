@@ -52,6 +52,7 @@ from .events import (
     Event,
     EventStream,
     EventType,
+    StateReported,
     ValueChanged,
 )
 from .exposes import (
@@ -129,6 +130,7 @@ __all__ = [
     "RawFeature",
     "RoomResolver",
     "SpecificExpose",
+    "StateReported",
     "Switch",
     "SwitchExpose",
     "Temperature",

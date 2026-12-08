@@ -15,6 +15,15 @@ All notable changes to this project are documented here. The format follows
 - `ValueChanged.retained` and `AvailabilityChanged.retained` tell values the
   broker replayed from a retained message, for example on reconnect, from live
   reports.
+- `StateReported`, one event per state message before its `ValueChanged`
+  events, with the `payload`, the names of the `changed` capabilities,
+  `retained` and a typed `value(kind, endpoint)` lookup. Unfiltered streams and
+  handlers receive it as well.
+
+### Deprecated
+
+- `include_unchanged` on `events()` and `on()`. Subscribe to `StateReported`,
+  which is emitted for every state message.
 
 ### Fixed
 
