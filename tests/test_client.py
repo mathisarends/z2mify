@@ -166,8 +166,13 @@ async def test_loads_valid_entries_alongside_malformed_entries(
     async with fake.client() as z2m:
         assert z2m.devices.names == ["valid"]
         assert [group.name for group in z2m.groups] == ["group"]
-    assert caplog.text.count("Skipping malformed device entry") == 2
-    assert caplog.text.count("Skipping malformed group entry") == 1
+        fake.publish("zigbee2mqtt/bridge/devices", b"[null]")
+        fake.publish("zigbee2mqtt/bridge/groups", b"[null]")
+        await fake.settle()
+        assert z2m.devices.names == ["valid"]
+        assert [group.name for group in z2m.groups] == ["group"]
+    assert caplog.text.count("Skipping malformed device entry") == 3
+    assert caplog.text.count("Skipping malformed group entry") == 2
 
 
 async def test_rejects_nonfinite_reports_without_poisoning_state(

@@ -75,6 +75,20 @@ class _BridgeGroup(BaseModel):
 _ENTRIES = TypeAdapter(list[object])
 
 
+def _validate_state_numbers(value: object) -> None:
+    match value:
+        case float() if not isfinite(value):
+            raise ValueError("State contains a non-finite number")
+        case int() if abs(value) > float_info.max:
+            raise ValueError("State contains an integer outside the finite float range")
+        case dict():
+            for entry in value.values():
+                _validate_state_numbers(entry)
+        case list():
+            for entry in value:
+                _validate_state_numbers(entry)
+
+
 class Registry:
     def __init__(self, commander: Commander | None, rooms: RoomResolver | None) -> None:
         self._commander = commander
@@ -151,6 +165,9 @@ class Registry:
             else:
                 devices[ieee] = self._build_device(parsed, ieee)
 
+        if entries and not devices:
+            return []
+
         events: list[AnyEvent] = []
         for ieee, device in devices.items():
             old = previous.get(ieee)
@@ -180,6 +197,8 @@ class Registry:
                 logger.warning("Skipping malformed group entry: %s", error)
                 continue
             groups[parsed.id] = parsed
+        if entries and not groups:
+            return []
         for group_id in set(self._group_live) - set(groups):
             del self._group_live[group_id]
         self._group_entries = groups
@@ -314,17 +333,3 @@ class Registry:
 
 def _capabilities(device: Device) -> list[Capability]:
     return [*device.capabilities, *device.raw_features]
-
-
-def _validate_state_numbers(value: object) -> None:
-    match value:
-        case float() if not isfinite(value):
-            raise ValueError("State contains a non-finite number")
-        case int() if abs(value) > float_info.max:
-            raise ValueError("State contains an integer outside the finite float range")
-        case dict():
-            for entry in value.values():
-                _validate_state_numbers(entry)
-        case list():
-            for entry in value:
-                _validate_state_numbers(entry)
