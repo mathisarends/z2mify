@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 
+from tests.conftest import AT
 from z2mify import (
     Z2M,
     ConnectionFailed,
@@ -214,6 +215,18 @@ async def test_reconnects_and_refreshes_from_retained_messages(fake: FakeZ2M) ->
         assert z2m.connected
         await fake.settle()
         assert z2m.device(KLIMA).temperature.value == 18.0
+
+
+async def test_stamps_events_with_the_injected_clock(fake: FakeZ2M) -> None:
+    async with fake.client(clock=lambda: AT) as z2m:
+        stream = z2m.events(device=KLIMA)
+        await fake.report(KLIMA, {"temperature": 17.0})
+
+        async with asyncio.timeout(1):
+            event = await anext(stream)
+
+        assert event.at == AT
+        assert z2m.device(KLIMA).temperature.updated_at == AT
 
 
 async def test_commands_fail_while_disconnected(fake: FakeZ2M) -> None:

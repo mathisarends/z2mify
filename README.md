@@ -66,6 +66,7 @@ Without a context manager, use `await z2m.connect()` and `await z2m.close()`.
 | `ready_timeout` | 10 s | Max wait for `bridge/devices`, else `NotReady` |
 | `rooms` | naming convention | See [Rooms](#rooms) |
 | `command_timeout` | 5 s | How long `confirm=True` waits |
+| `clock` | current UTC time | Stamps events and state, e.g. a virtual clock |
 
 Lost connections are retried with exponential backoff (1 s up to 30 s). After a
 reconnect the registry and state refresh from retained messages, and the event
@@ -223,6 +224,29 @@ async def test_turns_off_the_heater() -> None:
 
     assert fake.commands == [("office/heater", "set", {"state": "OFF"})]
 ```
+
+## Replaying recorded traffic
+
+`Decoder` is the synchronous core of `Z2M`: it turns Zigbee2MQTT messages into
+the same devices, state and events, without a broker and without reading the
+clock. Feed it recorded messages with their own timestamps and the same
+recording always produces the same events, so behaviour over hours of traffic
+can be tested in milliseconds.
+
+```python
+from z2mify import Decoder
+
+decoder = Decoder()  # base_topic= and rooms= as on Z2M
+for topic, payload, at in recording:  # payload is the raw MQTT bytes
+    for event in decoder.feed(topic, payload, at=at):
+        handle(event)
+
+decoder.device("office/climate").temperature.value
+```
+
+A recording needs `bridge/devices` before the device messages, because
+capabilities come from the exposes listed there. Devices from a decoder cannot
+send commands; use `Z2M` or `FakeZ2M` for that.
 
 ## Debug command
 

@@ -23,6 +23,7 @@ from .capabilities import (
     Temperature,
 )
 from .client import Z2M
+from .decoder import Decoder
 from .device import (
     Device,
     DeviceCollection,
@@ -92,6 +93,7 @@ __all__ = [
     "ConnectionLost",
     "ConnectionRestored",
     "Contact",
+    "Decoder",
     "Device",
     "DeviceAdded",
     "DeviceCollection",

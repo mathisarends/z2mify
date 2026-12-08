@@ -1,0 +1,137 @@
+import json
+from datetime import timedelta
+from typing import Any
+
+import pytest
+
+from tests.conftest import AT
+from z2mify import (
+    Decoder,
+    DeviceAdded,
+    Temperature,
+    ValueChanged,
+    Z2MError,
+)
+
+KLIMA = "arbeitszimmer/klima"
+PLUG = "arbeitszimmer/schreibtisch-steckdose"
+
+
+def _encode(payload: object) -> bytes:
+    return json.dumps(payload).encode()
+
+
+@pytest.fixture
+def recording(
+    bridge_devices: list[dict[str, Any]], bridge_groups: list[dict[str, Any]]
+) -> list[tuple[str, bytes]]:
+    return [
+        ("zigbee2mqtt/bridge/devices", _encode(bridge_devices)),
+        ("zigbee2mqtt/bridge/groups", _encode(bridge_groups)),
+        (f"zigbee2mqtt/{KLIMA}", b'{"temperature": 21.5}'),
+        (f"zigbee2mqtt/{KLIMA}/availability", b'{"state": "online"}'),
+        (f"zigbee2mqtt/{KLIMA}", b'{"temperature": 22.0, "humidity": 40}'),
+    ]
+
+
+def _replay(recording: list[tuple[str, bytes]]) -> list[dict[str, Any]]:
+    decoder = Decoder()
+    return [
+        event.model_dump(mode="json")
+        for offset, (topic, payload) in enumerate(recording)
+        for event in decoder.feed(topic, payload, at=AT + timedelta(seconds=offset))
+    ]
+
+
+def test_stamps_events_and_state_with_the_given_time(
+    bridge_devices: list[dict[str, Any]],
+) -> None:
+    decoder = Decoder()
+    later = AT + timedelta(hours=3)
+
+    added = decoder.feed("zigbee2mqtt/bridge/devices", _encode(bridge_devices), at=AT)
+    changes = decoder.feed(f"zigbee2mqtt/{KLIMA}", b'{"temperature": 21.5}', at=later)
+
+    assert decoder.devices_loaded
+    assert {e.at for e in added} == {AT}
+    assert all(isinstance(e, DeviceAdded) for e in added)
+    assert [(type(e), e.at) for e in changes] == [(ValueChanged, later)]
+    assert decoder.device(KLIMA).temperature.updated_at == later
+
+
+def test_same_messages_and_times_give_the_same_events(
+    recording: list[tuple[str, bytes]],
+) -> None:
+    first = _replay(recording)
+
+    assert first == _replay(recording)
+    assert len(first) > len(recording)
+
+
+def test_buffers_state_that_arrives_before_the_registry(
+    bridge_devices: list[dict[str, Any]],
+) -> None:
+    decoder = Decoder()
+
+    early = decoder.feed(f"zigbee2mqtt/{KLIMA}", b'{"temperature": 19.0}', at=AT)
+    events = decoder.feed(
+        "zigbee2mqtt/bridge/devices",
+        _encode(bridge_devices),
+        at=AT + timedelta(seconds=1),
+    )
+
+    assert early == []
+    assert [
+        (e.device.name, e.new, e.at)
+        for e in events
+        if isinstance(e, ValueChanged) and isinstance(e.capability, Temperature)
+    ] == [(KLIMA, 19.0, AT)]
+
+
+@pytest.mark.parametrize(
+    ("topic", "payload"),
+    [
+        ("other/arbeitszimmer/klima", b'{"temperature": 1}'),
+        (f"zigbee2mqtt/{KLIMA}", b""),
+        (f"zigbee2mqtt/{PLUG}/set", b'{"state": "ON"}'),
+        (f"zigbee2mqtt/{PLUG}/get", b'{"state": ""}'),
+        ("zigbee2mqtt/bridge/info", b'{"version": "2.0.0"}'),
+    ],
+)
+def test_ignores_foreign_topics_cleared_messages_and_commands(
+    bridge_devices: list[dict[str, Any]], topic: str, payload: bytes
+) -> None:
+    decoder = Decoder()
+    decoder.feed("zigbee2mqtt/bridge/devices", _encode(bridge_devices), at=AT)
+
+    assert decoder.feed(topic, payload, at=AT) == []
+    assert decoder.device(KLIMA).state.raw == {}
+
+
+def test_logs_and_skips_malformed_payloads(
+    bridge_devices: list[dict[str, Any]], caplog: pytest.LogCaptureFixture
+) -> None:
+    decoder = Decoder()
+    decoder.feed("zigbee2mqtt/bridge/devices", _encode(bridge_devices), at=AT)
+
+    assert decoder.feed(f"zigbee2mqtt/{KLIMA}", b"{not json", at=AT) == []
+    assert decoder.feed(f"zigbee2mqtt/{KLIMA}/availability", b"maybe", at=AT) == []
+    assert caplog.text.count("Skipping malformed payload") == 2
+
+
+def test_uses_a_custom_base_topic(bridge_devices: list[dict[str, Any]]) -> None:
+    decoder = Decoder(base_topic="z2m/")
+
+    decoder.feed("z2m/bridge/devices", _encode(bridge_devices), at=AT)
+
+    assert KLIMA in decoder.devices.names
+
+
+async def test_devices_cannot_send_commands_without_a_client(
+    bridge_devices: list[dict[str, Any]],
+) -> None:
+    decoder = Decoder()
+    decoder.feed("zigbee2mqtt/bridge/devices", _encode(bridge_devices), at=AT)
+
+    with pytest.raises(Z2MError, match="not attached"):
+        await decoder.device(PLUG).switch.on()

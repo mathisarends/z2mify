@@ -16,7 +16,8 @@ architecture:
     cycles: [modules]
     # Models refer to each other only in type annotations.
     type_checking_cycles: ignore
-  # Dependencies point downwards: errors <- protocol <- model <- registry <- client.
+  # Dependencies point downwards:
+  # errors <- protocol <- model <- registry <- decoder <- client.
   # The transport sits beside them and only the client and the test broker use it.
   layers:
     # Exceptions every other layer raises.
@@ -43,15 +44,20 @@ architecture:
       modules: [z2mify.registry]
       may_depend_on: [errors, protocol, model]
       third_party: {default: deny, allow: [pydantic]}
+    # Routes Zigbee2MQTT topics to the registry: the I/O-free core of the client.
+    decoder:
+      modules: [z2mify.decoder]
+      may_depend_on: [errors, protocol, model, registry]
+      third_party: {default: deny}
     # The only module that knows aiomqtt.
     transport:
       modules: [z2mify.transport]
       may_depend_on: [errors]
       third_party: {default: deny, allow: [aiomqtt]}
-    # Connects a transport to the registry.
+    # Connects a transport to the decoder.
     client:
       modules: [z2mify.client]
-      may_depend_on: [errors, protocol, model, registry, transport]
+      may_depend_on: [errors, protocol, model, decoder, transport]
       third_party: {default: deny, allow: [pydantic]}
     # In-memory broker for consumer tests; it replaces the transport, not the client.
     testing:
@@ -62,10 +68,10 @@ architecture:
       modules: [z2mify.cli, z2mify.__main__]
       may_depend_on: [errors, model, client]
       third_party: {default: deny, allow: [pydantic]}
-    # The public facade re-exports models and the client, never the internals.
+    # The public facade re-exports models, the decoder and the client, never the internals.
     api:
       modules: [z2mify]
-      may_depend_on: [errors, protocol, model, client]
+      may_depend_on: [errors, protocol, model, decoder, client]
       third_party: {default: deny}
 
 style:

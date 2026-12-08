@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `Decoder`, the synchronous, I/O-free core of `Z2M`. `feed(topic, payload,
+  at=...)` applies one Zigbee2MQTT message and returns its events, stamped with
+  the given time, so recorded traffic replays deterministically.
+- `Z2M(clock=...)` stamps events and state updates with an injected clock.
+
 ## [0.2.0] - 2026-12-08
 
 ### Changed

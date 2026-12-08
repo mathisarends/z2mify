@@ -5,10 +5,11 @@ import secrets
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import Any, Self, get_args
+from typing import Self
 
 from pydantic import JsonValue
 
+from z2mify.decoder import Decoder
 from z2mify.device import Device, DeviceCollection, Group
 from z2mify.errors import ConnectionFailed, NotReady, Z2MError
 from z2mify.events import (
@@ -23,14 +24,11 @@ from z2mify.events import (
     Kind,
 )
 from z2mify.live import Command, Commander
-from z2mify.registry import Registry
 from z2mify.rooms import RoomResolver
 from z2mify.transport import BrokerAddress, Message, MqttTransport, Session, Transport
 
 logger = logging.getLogger(__name__)
 
-_AVAILABILITY_SUFFIX = "/availability"
-_COMMANDS: tuple[Command, ...] = get_args(Command.__value__)
 # After `bridge/devices` arrives, wait this long at most for `bridge/groups`
 # and the end of the retained burst, so callers start with a full cache.
 _SETTLE_SECONDS = 2.0
@@ -61,12 +59,14 @@ class Z2M(Commander):
         command_timeout: float = 5.0,
         reconnect_backoff: tuple[float, float] = (1.0, 30.0),
         transport: Transport | None = None,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         """Configure the client; nothing connects until `connect()`.
 
         `url` may carry credentials (`mqtt://user:pass@host`); `username` and
         `password` override them. `mqtts://` connects with TLS. `transport`
-        replaces the MQTT connection, e.g. with `FakeZ2M` in tests.
+        replaces the MQTT connection, e.g. with `FakeZ2M` in tests. `clock`
+        stamps events and state updates (default: the current UTC time).
         """
         self.base_topic = base_topic.rstrip("/")
         self.client_id = (
@@ -87,8 +87,9 @@ class Z2M(Commander):
                 )
             transport = MqttTransport(address, client_id=self.client_id)
         self._transport = transport
-        self._registry = Registry(commander=self, rooms=rooms)
-        self._bus = EventBus(groups=self._registry.find_group)
+        self._clock = clock if clock is not None else _now
+        self._decoder = Decoder(base_topic=self.base_topic, rooms=rooms, commander=self)
+        self._bus = EventBus(groups=self._decoder.find_group)
         self._session: Session | None = None
         self._task: asyncio.Task[None] | None = None
         self._first_session: asyncio.Future[None] | None = None
@@ -133,7 +134,7 @@ class Z2M(Commander):
         self._loaded = asyncio.Event()
         self._settled = asyncio.Event()
         self._sync_seen = False
-        self._registry.reset_readiness()
+        self._decoder.reset_readiness()
         self._first_session = loop.create_future()
         self._task = asyncio.create_task(self._run(), name=f"z2mify {self.client_id}")
         try:
@@ -172,24 +173,24 @@ class Z2M(Commander):
 
     @property
     def devices(self) -> DeviceCollection:
-        return self._registry.devices
+        return self._decoder.devices
 
     def device(self, name: str | None = None, *, ieee: str | None = None) -> Device:
         """Look a device up by friendly name or by IEEE address.
 
         Raises `DeviceNotFound` for unknown devices.
         """
-        return self._registry.device(name, ieee=ieee)
+        return self._decoder.device(name, ieee=ieee)
 
     @property
     def groups(self) -> list[Group]:
-        return self._registry.groups
+        return self._decoder.groups
 
     def group(self, name: str) -> Group:
-        return self._registry.group(name)
+        return self._decoder.group(name)
 
     def rooms(self) -> list[str]:
-        return self._registry.rooms()
+        return self._decoder.rooms()
 
     def events(
         self,
@@ -266,7 +267,7 @@ class Z2M(Commander):
                     self._session = session
                     was_up = True
                     if first.done():
-                        self._publish([ConnectionRestored(at=_now())])
+                        self._publish([ConnectionRestored(at=self._clock())])
                     else:
                         first.set_result(None)
                     delay = self._backoff[0]
@@ -286,7 +287,7 @@ class Z2M(Commander):
                     return
                 if was_up:
                     logger.warning("Lost the MQTT connection: %s", error)
-                    self._publish([ConnectionLost(at=_now())])
+                    self._publish([ConnectionLost(at=self._clock())])
                 else:
                     logger.debug("Reconnect failed: %s", error)
             await asyncio.sleep(delay)
@@ -296,58 +297,19 @@ class Z2M(Commander):
         if message.topic == self._sync_topic:
             self._sync_seen = True
         else:
-            self._dispatch(message)
-        registry = self._registry
-        if registry.devices_loaded:
+            events = self._decoder.feed(
+                message.topic, message.payload, at=self._clock()
+            )
+            self._publish(events)
+        decoder = self._decoder
+        if decoder.devices_loaded:
             self._loaded.set()
-            if registry.groups_loaded and self._sync_seen:
+            if decoder.groups_loaded and self._sync_seen:
                 self._settled.set()
-
-    def _dispatch(self, message: Message) -> None:
-        relative = message.topic.removeprefix(f"{self.base_topic}/")
-        if relative == message.topic or not message.payload:
-            return
-        try:
-            self._publish(self._route(relative, message.payload))
-        except ValueError as error:
-            logger.warning("Skipping malformed payload on %s: %s", message.topic, error)
-        except Exception:
-            # Payloads must never take the client down.
-            logger.exception("Failed to handle a message on %s", message.topic)
-
-    # One flat branch per kind of Zigbee2MQTT topic, checked in priority order.
-    def _route(self, relative: str, payload: bytes) -> list[AnyEvent]:  # noqa: PLR0911
-        registry, at = self._registry, _now()
-        if relative == "bridge/devices":
-            return registry.apply_devices(json.loads(payload), at)
-        if relative == "bridge/groups":
-            return registry.apply_groups(json.loads(payload), at)
-        if relative.startswith("bridge/"):
-            return []
-        if registry.is_known(relative):
-            return registry.apply_state(relative, json.loads(payload), at)
-        if relative.endswith(_AVAILABILITY_SUFFIX):
-            name = relative.removesuffix(_AVAILABILITY_SUFFIX)
-            return registry.apply_availability(name, _availability(payload), at)
-        if any(
-            relative.endswith(f"/{command}") or f"/{command}/" in relative
-            for command in _COMMANDS
-        ):
-            return []
-        return registry.apply_state(relative, json.loads(payload), at)
 
     def _publish(self, events: list[AnyEvent]) -> None:
         if events:
             self._bus.publish(events)
-
-
-def _availability(payload: bytes) -> Any:
-    text = payload.decode()
-    try:
-        return json.loads(text)
-    except ValueError:
-        # Zigbee2MQTT before 1.30 published bare `online` / `offline`.
-        return text.strip()
 
 
 def _now() -> datetime:
