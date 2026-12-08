@@ -8,16 +8,21 @@ sends commands to the current name.
 
 import asyncio
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import JsonValue
 
 from z2mify.errors import CommandTimeout, Z2MError
 
 type Expectation = Callable[[Any], bool]
+type Command = Literal["set", "get"]
+"""The topic suffix a command is published to: `<base>/<name>/<command>`."""
+
+# Zigbee2MQTT lower-cases `state` commands, so `toggle` is as valid as `TOGGLE`.
+_TOGGLE = "toggle"
 
 
 @dataclass(eq=False)
@@ -36,7 +41,7 @@ class Commander(ABC):
 
     @abstractmethod
     async def publish_command(
-        self, name: str, command: str, payload: Mapping[str, JsonValue]
+        self, name: str, command: Command, payload: Mapping[str, JsonValue]
     ) -> None: ...
 
 
@@ -68,7 +73,7 @@ class LiveEntity:
         self,
         payload: Mapping[str, JsonValue],
         *,
-        expect: Mapping[str, Expectation] | None = None,
+        expect: Mapping[str, Expectation],
         confirm: bool = False,
     ) -> None:
         commander = self._require_commander()
@@ -76,9 +81,7 @@ class LiveEntity:
             await commander.publish_command(self.name, "set", payload)
             return
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        waiter = _Confirmation(
-            expect if expect is not None else _expect_equal(payload), future
-        )
+        waiter = _Confirmation(expect, future)
         self._waiters.append(waiter)
         try:
             await commander.publish_command(self.name, "set", payload)
@@ -117,26 +120,39 @@ class LiveEntity:
                 waiter.future.set_result(None)
 
 
-def _expect_equal(payload: Mapping[str, JsonValue]) -> dict[str, Expectation]:
+def expect_reported(
+    payload: Mapping[str, JsonValue], *, toggled: Collection[str] = ()
+) -> dict[str, Expectation]:
+    """Expect every key to be reported with the value that was sent.
+
+    Structured values and toggles only have to be reported: Zigbee2MQTT may
+    answer a colour in another colour space, and a toggle's outcome depends on
+    the state before it. `toggled` names keys whose value is a device-specific
+    toggle command.
+    """
     expect: dict[str, Expectation] = {}
     for key, wanted in payload.items():
-        if isinstance(wanted, dict | list) or wanted == "TOGGLE":
+        if key in toggled or isinstance(wanted, dict | list) or _is_toggle(wanted):
             expect[key] = _present
         else:
-            expect[key] = _equals(wanted)
+            expect[key] = expect_value(wanted)
     return expect
 
 
-def _present(_: object) -> bool:
-    return True
-
-
-def _equals(wanted: object) -> Expectation:
+def expect_value(wanted: object) -> Expectation:
     if isinstance(wanted, str):
         return lambda actual: (
             isinstance(actual, str) and actual.upper() == wanted.upper()
         )
     return lambda actual: bool(actual == wanted)
+
+
+def _is_toggle(wanted: object) -> bool:
+    return isinstance(wanted, str) and wanted.lower() == _TOGGLE
+
+
+def _present(_: object) -> bool:
+    return True
 
 
 def parse_last_seen(raw: object) -> datetime | None:

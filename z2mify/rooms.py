@@ -6,7 +6,7 @@ By default, the part of a friendly name before the first `/` is the room:
 
 from collections.abc import Callable, Mapping
 
-from z2mify.device import Device
+from z2mify.device import Device, normalize_ieee
 
 type RoomResolver = Mapping[str, str] | Callable[[Device], str | None]
 """Either a mapping keyed by IEEE address or friendly name, or a callable."""
@@ -16,9 +16,11 @@ def resolve_room(device: Device, rooms: RoomResolver | None) -> str | None:
     if callable(rooms):
         return rooms(device)
     if rooms is not None:
-        for key in (device.ieee, device.name):
-            if key in rooms:
-                return rooms[key]
+        for key, room in rooms.items():
+            if normalize_ieee(key) == device.ieee:
+                return room
+        if device.name in rooms:
+            return rooms[device.name]
     return room_from_name(device.name)
 
 

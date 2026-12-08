@@ -66,20 +66,20 @@ class ExposedFeature(BaseModel):
     description: str | None = None
     key: str | None = Field(default=None, alias="property")
     endpoint: str | None = None
-    access: int = 0
+    access: Access = Access(0)
     category: str | None = None
 
     @property
     def published(self) -> bool:
-        return bool(self.access & Access.PUBLISHED)
+        return Access.PUBLISHED in self.access
 
     @property
     def settable(self) -> bool:
-        return bool(self.access & Access.SETTABLE)
+        return Access.SETTABLE in self.access
 
     @property
     def gettable(self) -> bool:
-        return bool(self.access & Access.GETTABLE)
+        return Access.GETTABLE in self.access
 
 
 class Preset(BaseModel):

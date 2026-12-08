@@ -1,8 +1,17 @@
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from datetime import datetime
-from typing import Any, overload
+from enum import StrEnum
+from typing import Annotated, Any, overload
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     JsonValue,
@@ -28,8 +37,32 @@ from z2mify.capabilities import (
     find_default,
 )
 from z2mify.errors import CapabilityNotSupported
-from z2mify.exposes import Expose, validate_write
-from z2mify.live import LiveEntity
+from z2mify.exposes import BinaryExpose, Expose, validate_write
+from z2mify.live import LiveEntity, expect_reported
+
+
+def normalize_ieee(address: str) -> str:
+    """Zigbee2MQTT writes IEEE addresses in lower case; labels and apps do not."""
+    return address.lower()
+
+
+type IeeeAddress = Annotated[str, AfterValidator(normalize_ieee)]
+"""An IEEE address such as `0x00158d0001abcdef`, compared case-insensitively."""
+
+
+class DeviceType(StrEnum):
+    """A device's role in the Zigbee network, as Zigbee2MQTT names it."""
+
+    COORDINATOR = "Coordinator"
+    ROUTER = "Router"
+    END_DEVICE = "EndDevice"
+    GREEN_POWER = "GreenPower"
+    UNKNOWN = "Unknown"
+
+    @classmethod
+    def _missing_(cls, value: object) -> "DeviceType | None":
+        # A role a later Zigbee2MQTT adds must not make the device unparsable.
+        return cls.UNKNOWN if isinstance(value, str) else None
 
 
 class DeviceState(BaseModel):
@@ -40,7 +73,10 @@ class DeviceState(BaseModel):
     raw: dict[str, JsonValue]
     """The merged state payloads, as Zigbee2MQTT published them."""
     values: dict[str, Any]
-    """Capability name to typed value, e.g. `{"temperature": 21.5}`."""
+    """Capability name to typed value, e.g. `{"temperature": 21.5}`.
+
+    A typed capability wins over a raw feature of the same name.
+    """
     updated_at: dict[str, datetime]
     available: bool | None
     last_seen: datetime | None
@@ -58,7 +94,7 @@ class _Controllable(BaseModel):
     def state(self) -> DeviceState:
         return DeviceState(
             raw=dict(self._live.values),
-            values={c.name: c.value for c in self._all_capabilities()},
+            values=self._values(),
             updated_at=dict(self._live.updated_at),
             available=self._live.available,
             last_seen=self._live.last_seen,
@@ -110,10 +146,23 @@ class _Controllable(BaseModel):
         unchanged.
         """
         self._validate(payload)
-        await self._live.send(dict(payload), confirm=confirm)
+        expect = expect_reported(payload, toggled=self._toggled(payload))
+        await self._live.send(dict(payload), expect=expect, confirm=confirm)
 
     def _validate(self, payload: Mapping[str, JsonValue]) -> None:
         pass
+
+    def _toggled(self, payload: Mapping[str, JsonValue]) -> Collection[str]:
+        return ()
+
+    def _values(self) -> dict[str, Any]:
+        values: dict[str, Any] = {}
+        for capability in self._all_capabilities():
+            # A raw feature can share its name with a typed capability, e.g.
+            # the raw `illuminance` next to `illuminance_lux`; the typed one,
+            # which comes first, wins and the raw reading stays in `raw`.
+            values.setdefault(capability.name, capability.value)
+        return values
 
     def _all_capabilities(self) -> Iterable[Capability]:
         return self.capabilities
@@ -137,8 +186,8 @@ class Device(_Controllable):
     `state` and capability values are live.
     """
 
-    ieee: str
-    type: str
+    ieee: IeeeAddress
+    type: DeviceType
     model: str | None = None
     vendor: str | None = None
     description: str | None = None
@@ -154,7 +203,7 @@ class Device(_Controllable):
 
     @property
     def is_coordinator(self) -> bool:
-        return self.type == "Coordinator"
+        return self.type is DeviceType.COORDINATOR
 
     @property
     def usable(self) -> bool:
@@ -227,15 +276,35 @@ class Device(_Controllable):
             if expose is not None:
                 validate_write(expose, value)
 
+    def _toggled(self, payload: Mapping[str, JsonValue]) -> Collection[str]:
+        return {
+            key
+            for key, value in payload.items()
+            if _is_declared_toggle(self._exposes.get(key), value)
+        }
+
     def _all_capabilities(self) -> Iterable[Capability]:
         yield from self.capabilities
         yield from self.raw_features
 
 
+def identifies(identifier: str, device: Device) -> bool:
+    """Whether `identifier` is the device's friendly name or IEEE address."""
+    return identifier == device.name or normalize_ieee(identifier) == device.ieee
+
+
+def _is_declared_toggle(expose: Expose | None, value: JsonValue) -> bool:
+    match expose:
+        case BinaryExpose(value_toggle=toggle) if toggle is not None:
+            return bool(value == toggle)
+        case _:
+            return False
+
+
 class GroupMember(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    ieee: str
+    ieee: IeeeAddress
     endpoint: int | str | None = None
 
 
@@ -273,7 +342,7 @@ class DeviceCollection(Sequence[Device]):
 
     def __contains__(self, item: object) -> bool:
         if isinstance(item, str):
-            return any(item in (d.name, d.ieee) for d in self._devices)
+            return any(identifies(item, d) for d in self._devices)
         return item in self._devices
 
     def __repr__(self) -> str:
