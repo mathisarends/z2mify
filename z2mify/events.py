@@ -243,7 +243,9 @@ class BridgeStateChanged(Event):
     """Zigbee2MQTT itself went online or offline, while the broker may stay up.
 
     While it is offline no device reports arrive, but cached values and device
-    availability keep their last state.
+    availability keep their last state. Zigbee2MQTT publishes device
+    availability again when it starts, not when it only reconnects to the
+    broker.
     """
 
     __match_args__ = ("online",)
