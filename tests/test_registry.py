@@ -44,7 +44,7 @@ def registry(
 ) -> Registry:
     registry = Registry(commander=None, rooms=None)
     registry.apply_devices(bridge_devices, AT)
-    registry.apply_groups(bridge_groups, AT)
+    registry.apply_groups(bridge_groups)
     return registry
 
 
@@ -290,8 +290,7 @@ def test_group_controls_use_the_member_endpoint(endpoint: int | str) -> None:
                 "friendly_name": "right_group",
                 "members": [{"ieee_address": ieee, "endpoint": endpoint}],
             },
-        ],
-        AT,
+        ]
     )
 
     assert registry.group("right_group").switch.key == "state"

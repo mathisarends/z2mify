@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterable
 from datetime import timedelta
 from typing import Any
 
@@ -11,6 +12,7 @@ from z2mify import (
     BridgeStateChanged,
     Decoder,
     DeviceAdded,
+    Occupancy,
     StateReported,
     Switch,
     Temperature,
@@ -41,7 +43,7 @@ def recording(
     ]
 
 
-def _retained(events: list[AnyEvent]) -> list[tuple[str, bool]]:
+def _retained(events: Iterable[AnyEvent]) -> list[tuple[str, bool]]:
     return [
         (e.device.name, e.retained)
         for e in events
@@ -126,22 +128,48 @@ def test_marks_events_from_retained_messages(
     assert decoder.device(KLIMA).temperature.value == 20.0
 
 
-def test_buffered_state_is_retained_until_a_live_message_arrives(
+def test_replays_buffered_reports_in_arrival_order(
     bridge_devices: list[dict[str, Any]],
 ) -> None:
     decoder = Decoder()
-    decoder.feed(f"zigbee2mqtt/{KLIMA}", b'{"temperature": 19.0}', at=AT, retained=True)
-    decoder.feed(f"zigbee2mqtt/{MOTION}", b'{"occupancy": true}', at=AT, retained=True)
-    decoder.feed(f"zigbee2mqtt/{MOTION}", b'{"occupancy": false}', at=AT)
+    topic = f"zigbee2mqtt/{MOTION}"
+    availability_at = AT + timedelta(seconds=1)
+    live_at = AT + timedelta(seconds=2)
+    decoder.feed(topic, b'{"occupancy": true}', at=AT, retained=True)
+    decoder.feed(f"{topic}/availability", b"online", at=availability_at, retained=True)
+    decoder.feed(topic, b'{"battery": 80}', at=live_at)
 
-    events = decoder.feed("zigbee2mqtt/bridge/devices", _encode(bridge_devices), at=AT)
+    events = decoder.feed(
+        "zigbee2mqtt/bridge/devices",
+        _encode(bridge_devices),
+        at=live_at + timedelta(seconds=1),
+    )
+    reports = [e for e in events if not isinstance(e, DeviceAdded)]
 
-    assert sorted(_retained(events)) == [
-        (MOTION, False),
-        (MOTION, False),
-        (KLIMA, True),
-        (KLIMA, True),
+    assert [(type(e), e.at) for e in reports] == [
+        (StateReported, AT),
+        (ValueChanged, AT),
+        (AvailabilityChanged, availability_at),
+        (StateReported, live_at),
+        (ValueChanged, live_at),
     ]
+    assert _retained(reports) == [
+        (MOTION, True),
+        (MOTION, True),
+        (MOTION, True),
+        (MOTION, False),
+        (MOTION, False),
+    ]
+    early, occupancy, _, live, _ = reports
+    assert isinstance(occupancy, ValueChanged) and isinstance(
+        occupancy.capability, Occupancy
+    )
+    assert isinstance(early, StateReported) and early.payload == {"occupancy": True}
+    assert early.device_state.available is None
+    assert isinstance(live, StateReported) and live.payload == {"battery": 80}
+    assert live.device_state.available is True
+    assert live.device_state.raw == {"occupancy": True, "battery": 80}
+    assert live.device_state.updated_at == {"occupancy": AT, "battery": live_at}
 
 
 def test_reports_name_the_endpoint_of_changed_capabilities(

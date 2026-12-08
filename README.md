@@ -164,6 +164,8 @@ changed, like an occupancy sensor that repeats `true` for each movement:
 
 ```python
 async for report in z2m.events(StateReported, device="hall/motion"):
+    if report.retained or "occupancy" not in report.payload:
+        continue
     if report.value(Occupancy) and (report.value(Illuminance) or 0) < 30:
         await z2m.group("hall").light.turn_on()
 ```
@@ -180,8 +182,9 @@ value may be hours old: a retained `occupancy: true` does not mean someone
 just moved. The state cache takes retained values like any other.
 
 Device events carry `device_state`, the device's state right after the event,
-so a queued event still shows the values it was emitted with. `event.device`
-is the live device: it reads the current state and sends commands.
+so a queued event still shows the values it was emitted with. Serialized device
+and capability fields use the same snapshot. `event.device` is the live device:
+it reads the current state and sends commands.
 
 Filter with capability or event classes as positional arguments, and with
 `device=`, `room=`, `group=` and `event=`. Filters combine with AND.
@@ -278,9 +281,10 @@ for topic, payload, retained, at in recording:  # payload is the raw MQTT bytes
 decoder.device("office/climate").temperature.value
 ```
 
-A recording needs `bridge/devices` before the device messages, because
-capabilities come from the exposes listed there. Devices from a decoder cannot
-send commands; use `Z2M` or `FakeZ2M` for that.
+A recording needs `bridge/devices`, because capabilities come from the exposes
+listed there. The decoder buffers reports from unknown devices and replays them
+in arrival order when the devices are discovered. Use `Z2M` or `FakeZ2M` to send
+commands.
 
 ## Debug command
 

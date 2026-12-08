@@ -1,10 +1,12 @@
 import asyncio
 import logging
+from datetime import timedelta
 from typing import Any, assert_never
 
 import pytest
 from pydantic import TypeAdapter
 
+from tests.conftest import AT
 from z2mify import (
     AnyEvent,
     AvailabilityChanged,
@@ -416,3 +418,26 @@ async def test_event_round_trip_preserves_device_state_and_typed_readings(
     decoded = TypeAdapter(AnyEvent).validate_python(legacy)
     assert isinstance(decoded, ValueChanged)
     assert decoded.new == light.new
+
+
+async def test_serializes_device_events_at_the_time_of_the_event(fake: FakeZ2M) -> None:
+    later = AT + timedelta(seconds=1)
+    adapter: TypeAdapter[list[AnyEvent]] = TypeAdapter(list[AnyEvent])
+    async with fake.client() as z2m:
+        stream = z2m.events(StateReported, ValueChanged, device=KLIMA)
+        await fake.report(KLIMA, {"temperature": 20, "last_seen": AT.isoformat()})
+        events = await _drain(stream)
+        original = adapter.dump_json(events)
+
+        await fake.set_availability(KLIMA, online=True)
+        await fake.report(KLIMA, {"temperature": 21, "last_seen": later.isoformat()})
+        delayed = adapter.dump_json(events)
+
+    report, change = events
+    assert isinstance(report, StateReported)
+    assert isinstance(change, ValueChanged)
+    assert report.device.available is True
+    assert report.device.last_seen == later
+    assert change.capability.value == 21
+    assert delayed == original
+    assert adapter.dump_json(adapter.validate_json(delayed)) == delayed
