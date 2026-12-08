@@ -40,6 +40,8 @@ All notable changes to this project are documented here. The format follows
 - Validated commands for switches, lights and groups in friendly units, a raw
   `Device.set()` escape hatch and `confirm=True`.
 - Rooms from the friendly-name convention, a mapping or a resolver.
+- Capability searches include devices with multiple matching endpoints, and
+  group controls use the endpoint assigned to each member.
 - `z2mify.testing.FakeZ2M`, an in-memory Zigbee2MQTT for consumer tests.
 - `z2mify devices`, a debug listing.
 

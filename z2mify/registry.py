@@ -44,6 +44,10 @@ class _Definition(BaseModel):
     exposes: list[Expose] = Field(default_factory=list)
 
 
+class _BridgeEndpoint(BaseModel):
+    name: str | None = None
+
+
 class _BridgeDevice(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -54,6 +58,7 @@ class _BridgeDevice(BaseModel):
     supported: bool = True
     interview_completed: bool = True
     disabled: bool = False
+    endpoints: dict[str, _BridgeEndpoint] = Field(default_factory=dict)
     definition: _Definition | None = None
 
 
@@ -269,6 +274,11 @@ class Registry:
             raw_features=tuple(r.bound(live) for r in raw),
         )
         device._live = live
+        device._endpoint_names = {
+            key: endpoint.name
+            for key, endpoint in parsed.endpoints.items()
+            if endpoint.name is not None
+        }
         device._exposes = {
             e.key: e for expose in definition.exposes for e in flatten(expose) if e.key
         }
@@ -284,10 +294,17 @@ class Registry:
                     entry.friendly_name, self._commander
                 )
             live.name = entry.friendly_name
-            members = [self._devices.get(m.ieee_address.lower()) for m in entry.members]
+            members = [
+                (self._devices.get(m.ieee_address.lower()), m.endpoint)
+                for m in entry.members
+            ]
             controls = shared_controls(
-                [m.capabilities for m in members if m is not None]
-                if all(m is not None for m in members)
+                [
+                    _member_capabilities(d, endpoint)
+                    for d, endpoint in members
+                    if d is not None
+                ]
+                if all(d is not None for d, _ in members)
                 else []
             )
             group = Group(
@@ -333,3 +350,16 @@ class Registry:
 
 def _capabilities(device: Device) -> list[Capability]:
     return [*device.capabilities, *device.raw_features]
+
+
+def _member_capabilities(
+    device: Device, endpoint: int | str | None
+) -> tuple[Capability, ...]:
+    if endpoint is None:
+        return device.capabilities
+    key = str(endpoint)
+    name = device._endpoint_names.get(key, key)
+    specific = tuple(c for c in device.capabilities if c.endpoint in (key, name))
+    if specific:
+        return specific
+    return tuple(c for c in device.capabilities if c.endpoint is None)

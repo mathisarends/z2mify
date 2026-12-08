@@ -26,6 +26,7 @@ from z2mify import (
     ValueChanged,
 )
 from z2mify.registry import Registry
+from z2mify.testing import switch
 
 KLIMA = "arbeitszimmer/klima"
 
@@ -138,6 +139,15 @@ def test_addresses_multi_endpoint_switches_by_endpoint(registry: Registry) -> No
         _ = wall.switch
 
 
+def test_finds_devices_with_a_capability_on_multiple_endpoints(
+    registry: Registry,
+) -> None:
+    assert registry.devices.with_capability(Switch).names == [
+        "arbeitszimmer/schreibtisch-steckdose",
+        "kueche/wandschalter",
+    ]
+
+
 def test_maps_lights_with_ranges_in_device_units(registry: Registry) -> None:
     lamp = registry.device("wohnzimmer/stehlampe").light
 
@@ -168,6 +178,43 @@ def test_groups_share_controls_all_members_support(registry: Registry) -> None:
     ]
     with pytest.raises(DeviceNotFound):
         registry.group("arbeitszimmer/klima")
+
+
+@pytest.mark.parametrize("endpoint", [2, "2", "right"])
+def test_group_controls_use_the_member_endpoint(endpoint: int | str) -> None:
+    registry = Registry(commander=None, rooms=None)
+    ieee = "0x0000000000000001"
+    left = switch(endpoint="left")
+    left["features"][0]["access"] = 1
+    registry.apply_devices(
+        [
+            {
+                "ieee_address": ieee,
+                "friendly_name": "wall",
+                "endpoints": {"1": {"name": "left"}, "2": {"name": "right"}},
+                "definition": {"exposes": [left, switch(endpoint="right")]},
+            }
+        ],
+        AT,
+    )
+    registry.apply_groups(
+        [
+            {
+                "id": 1,
+                "friendly_name": "left_group",
+                "members": [{"ieee_address": ieee, "endpoint": 1}],
+            },
+            {
+                "id": 2,
+                "friendly_name": "right_group",
+                "members": [{"ieee_address": ieee, "endpoint": endpoint}],
+            },
+        ],
+        AT,
+    )
+
+    assert registry.group("right_group").switch.key == "state"
+    assert registry.group("left_group").capabilities == ()
 
 
 def test_lists_rooms_and_filters_by_room(registry: Registry) -> None:
