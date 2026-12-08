@@ -35,6 +35,7 @@ from z2mify.events import (
     DeviceAdded,
     DeviceRemoved,
     DeviceRenamed,
+    StateReported,
     ValueChanged,
 )
 from z2mify.exposes import Expose, flatten
@@ -255,7 +256,7 @@ class Registry:
         before = [c.value for c in touched]
         live.merge(payload, at)
         state = entity.state
-        return [
+        changes: list[ValueChanged[Any]] = [
             ValueChanged(
                 at=at,
                 device=entity,
@@ -267,6 +268,17 @@ class Registry:
             )
             for c, old in zip(touched, before, strict=True)
         ]
+        report = StateReported(
+            at=at,
+            device=entity,
+            device_state=state,
+            payload=payload,
+            changed=tuple(
+                dict.fromkeys(c.capability.name for c in changes if c.old != c.new)
+            ),
+            retained=retained,
+        )
+        return [report, *changes]
 
     def apply_availability(
         self, name: str, payload: object, at: datetime, *, retained: bool = False

@@ -10,6 +10,8 @@ from z2mify import (
     AvailabilityChanged,
     Decoder,
     DeviceAdded,
+    StateReported,
+    Switch,
     Temperature,
     ValueChanged,
     Z2MError,
@@ -18,6 +20,7 @@ from z2mify import (
 KLIMA = "arbeitszimmer/klima"
 MOTION = "arbeitszimmer/bewegung"
 PLUG = "arbeitszimmer/schreibtisch-steckdose"
+WALL = "kueche/wandschalter"
 
 
 def _encode(payload: object) -> bytes:
@@ -41,7 +44,7 @@ def _retained(events: list[AnyEvent]) -> list[tuple[str, bool]]:
     return [
         (e.device.name, e.retained)
         for e in events
-        if isinstance(e, ValueChanged | AvailabilityChanged)
+        if isinstance(e, StateReported | ValueChanged | AvailabilityChanged)
     ]
 
 
@@ -66,7 +69,10 @@ def test_stamps_events_and_state_with_the_given_time(
     assert decoder.devices_loaded
     assert {e.at for e in added} == {AT}
     assert all(isinstance(e, DeviceAdded) for e in added)
-    assert [(type(e), e.at) for e in changes] == [(ValueChanged, later)]
+    assert [(type(e), e.at) for e in changes] == [
+        (StateReported, later),
+        (ValueChanged, later),
+    ]
     assert decoder.device(KLIMA).temperature.updated_at == later
 
 
@@ -113,9 +119,9 @@ def test_marks_events_from_retained_messages(
     )
     live = decoder.feed(f"zigbee2mqtt/{KLIMA}", b'{"temperature": 20.0}', at=AT)
 
-    assert _retained(replayed) == [(KLIMA, True)]
+    assert _retained(replayed) == [(KLIMA, True), (KLIMA, True)]
     assert _retained(availability) == [(KLIMA, True)]
-    assert _retained(live) == [(KLIMA, False)]
+    assert _retained(live) == [(KLIMA, False), (KLIMA, False)]
     assert decoder.device(KLIMA).temperature.value == 20.0
 
 
@@ -129,7 +135,30 @@ def test_buffered_state_is_retained_until_a_live_message_arrives(
 
     events = decoder.feed("zigbee2mqtt/bridge/devices", _encode(bridge_devices), at=AT)
 
-    assert sorted(_retained(events)) == [(MOTION, False), (KLIMA, True)]
+    assert sorted(_retained(events)) == [
+        (MOTION, False),
+        (MOTION, False),
+        (KLIMA, True),
+        (KLIMA, True),
+    ]
+
+
+def test_reports_name_the_endpoint_of_changed_capabilities(
+    bridge_devices: list[dict[str, Any]],
+) -> None:
+    decoder = Decoder()
+    decoder.feed("zigbee2mqtt/bridge/devices", _encode(bridge_devices), at=AT)
+
+    report, *_ = decoder.feed(
+        f"zigbee2mqtt/{WALL}", b'{"state_left": "ON", "state_right": "OFF"}', at=AT
+    )
+
+    assert isinstance(report, StateReported)
+    assert sorted(report.changed) == ["switch_left", "switch_right"]
+    assert (report.value(Switch, "left"), report.value(Switch, "right")) == (
+        True,
+        False,
+    )
 
 
 @pytest.mark.parametrize(

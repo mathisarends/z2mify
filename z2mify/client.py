@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import secrets
+import warnings
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from types import TracebackType
@@ -29,6 +30,10 @@ from z2mify.transport import BrokerAddress, Message, MqttTransport, Session, Tra
 
 logger = logging.getLogger(__name__)
 
+_INCLUDE_UNCHANGED_DEPRECATED = (
+    "include_unchanged is deprecated; subscribe to StateReported, which is "
+    "emitted for every state message"
+)
 # After `bridge/devices` arrives, wait this long at most for `bridge/groups`
 # and the end of the retained burst, so callers start with a full cache.
 _SETTLE_SECONDS = 2.0
@@ -205,9 +210,13 @@ class Z2M(Commander):
         """Stream events, filtered on the way in.
 
         Positional filters are capability classes (only `ValueChanged` for
-        them) or event classes. All filters combine with AND. Repeated
-        identical reports are skipped unless `include_unchanged` is set.
+        them) or event classes. All filters combine with AND. A
+        `ValueChanged` whose value did not change is skipped unless the
+        deprecated `include_unchanged` is set; `StateReported` covers every
+        message.
         """
+        if include_unchanged:
+            warnings.warn(_INCLUDE_UNCHANGED_DEPRECATED, DeprecationWarning, 2)
         event_filter = EventFilter.build(
             kinds,
             device=device,
@@ -232,6 +241,8 @@ class Z2M(Commander):
 
         Returns a function that unsubscribes the handler.
         """
+        if include_unchanged:
+            warnings.warn(_INCLUDE_UNCHANGED_DEPRECATED, DeprecationWarning, 2)
         if kinds is None:
             kinds = ()
         elif not isinstance(kinds, tuple):

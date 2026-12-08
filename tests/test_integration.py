@@ -12,7 +12,7 @@ from typing import Any
 import aiomqtt
 import pytest
 
-from z2mify import Z2M, ValueChanged
+from z2mify import Z2M, StateReported, Temperature, ValueChanged
 from z2mify.transport import BrokerAddress
 
 pytestmark = [
@@ -72,8 +72,11 @@ async def test_reads_registry_state_and_events(
             f"{BASE}/{KLIMA}", json.dumps({"temperature": 22.0}), qos=1
         )
         async with asyncio.timeout(5):
+            report = await anext(stream)
             event = await anext(stream)
 
+        assert isinstance(report, StateReported)
+        assert report.value(Temperature) == 22.0
         assert isinstance(event, ValueChanged)
         assert (event.old, event.new) == (21.5, 22.0)
 
