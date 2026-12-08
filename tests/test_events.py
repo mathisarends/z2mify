@@ -15,7 +15,11 @@ from z2mify import (
     DeviceRemoved,
     DeviceRenamed,
     Event,
+    Light,
+    LightState,
     Occupancy,
+    PowerMeter,
+    PowerReading,
     Temperature,
     ValueChanged,
 )
@@ -282,3 +286,40 @@ async def test_events_round_trip_through_json(fake: FakeZ2M) -> None:
             assert (device.name, old_name) == ("flur/haustuer", DOOR)
         case _:
             pytest.fail(f"unexpected events: {received!r}")
+
+
+async def test_event_round_trip_preserves_device_state_and_typed_readings(
+    fake: FakeZ2M,
+) -> None:
+    lamp = "wohnzimmer/stehlampe"
+    plug = "arbeitszimmer/schreibtisch-steckdose"
+    async with fake.client() as z2m:
+        await fake.set_availability(lamp, online=True)
+        await fake.report(lamp, {"state": "OFF", "brightness": 100})
+        await fake.report(plug, {"power": 10})
+        stream = z2m.events(Light, PowerMeter)
+        await fake.report(lamp, {"state": "ON"})
+        await fake.report(plug, {"power": 20})
+        sent = await _drain(stream)
+
+    adapter: TypeAdapter[list[AnyEvent]] = TypeAdapter(list[AnyEvent])
+    received = adapter.validate_json(adapter.dump_json(sent))
+    light, meter = received
+    assert isinstance(light, ValueChanged)
+    assert isinstance(meter, ValueChanged)
+    assert isinstance(light.old, LightState) and light.old.is_on is False
+    assert isinstance(light.new, LightState) and light.new.is_on is True
+    assert isinstance(meter.old, PowerReading) and meter.old.power == 10
+    assert isinstance(meter.new, PowerReading) and meter.new.power == 20
+    assert light.device.available is True
+    assert light.device.light.value == light.capability.value == light.new
+    assert meter.device.power_meter.value == meter.capability.value == meter.new
+    assert light.capability.updated_at is not None
+    assert [event.model_dump(mode="json") for event in received] == [
+        event.model_dump(mode="json") for event in sent
+    ]
+
+    legacy = light.model_dump(mode="json", exclude={"device_state"})
+    decoded = TypeAdapter(AnyEvent).validate_python(legacy)
+    assert isinstance(decoded, ValueChanged)
+    assert decoded.new == light.new

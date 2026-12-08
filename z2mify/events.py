@@ -10,10 +10,26 @@ from enum import StrEnum
 from types import TracebackType
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    ValidationInfo,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
-from z2mify.capabilities import AnyCapability, Capability
-from z2mify.device import Device, Group
+from z2mify.capabilities import (
+    AnyCapability,
+    Capability,
+    Light,
+    LightState,
+    PowerMeter,
+    PowerReading,
+)
+from z2mify.device import Device, DeviceState, Group
 
 logger = logging.getLogger(__name__)
 
@@ -37,45 +53,92 @@ class Event(BaseModel):
     at: datetime
 
 
-class ValueChanged[T](Event):
+class _DeviceEvent(Event):
+    device: Device
+
+    @computed_field(repr=False)  # type: ignore[prop-decorator]
+    @property
+    def device_state(self) -> DeviceState:
+        return self.device.state
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _restore_state(
+        cls, data: Any, validate: ModelWrapValidatorHandler[Self]
+    ) -> Self:
+        event = validate(data)
+        if not isinstance(data, dict) or not isinstance(data.get("device"), dict):
+            return event
+        if "device_state" not in data:
+            return event
+
+        state = DeviceState.model_validate(data["device_state"])
+        live = event.device._live
+        live.values.update(state.raw)
+        live.updated_at.update(state.updated_at)
+        live.available = state.available
+        live.last_seen = state.last_seen
+        device = event.device.model_copy(
+            update={
+                "capabilities": tuple(
+                    c.model_copy().bound(live) for c in event.device.capabilities
+                ),
+                "raw_features": tuple(
+                    c.model_copy().bound(live) for c in event.device.raw_features
+                ),
+            }
+        )
+        updates: dict[str, Any] = {"device": device}
+        if isinstance(event, ValueChanged) and isinstance(data.get("capability"), dict):
+            updates["capability"] = event.capability.bound(live)
+        return event.model_copy(update=updates)
+
+
+class ValueChanged[T](_DeviceEvent):
     """A capability value changed (or was reported, with `include_unchanged`)."""
 
     __match_args__ = ("device", "capability", "old", "new")
 
     type: Literal[EventType.VALUE_CHANGED] = EventType.VALUE_CHANGED
-    device: Device
     capability: AnyCapability
     old: T | None
     new: T | None
 
+    @field_validator("old", "new", mode="before")
+    @classmethod
+    def _restore_reading(cls, value: Any, info: ValidationInfo) -> Any:
+        if isinstance(value, dict):
+            match info.data.get("capability"):
+                case Light():
+                    return LightState.model_validate(value)
+                case PowerMeter():
+                    return PowerReading.model_validate(value)
+        return value
 
-class AvailabilityChanged(Event):
+
+class AvailabilityChanged(_DeviceEvent):
     __match_args__ = ("device", "available")
 
     type: Literal[EventType.AVAILABILITY_CHANGED] = EventType.AVAILABILITY_CHANGED
-    device: Device
     available: bool | None
 
 
-class DeviceAdded(Event):
+class DeviceAdded(_DeviceEvent):
     __match_args__ = ("device",)
 
     type: Literal[EventType.DEVICE_ADDED] = EventType.DEVICE_ADDED
-    device: Device
 
 
-class DeviceRemoved(Event):
+class DeviceRemoved(_DeviceEvent):
     __match_args__ = ("device",)
 
     type: Literal[EventType.DEVICE_REMOVED] = EventType.DEVICE_REMOVED
-    device: Device
 
 
-class DeviceRenamed(Event):
+class DeviceRenamed(_DeviceEvent):
     __match_args__ = ("device", "old_name")
 
     type: Literal[EventType.DEVICE_RENAMED] = EventType.DEVICE_RENAMED
-    device: Device
     old_name: str
 
 

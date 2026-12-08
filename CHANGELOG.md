@@ -20,6 +20,9 @@ All notable changes to this project are documented here. The format follows
   receive `AnyEvent`, a discriminated union, so `match` narrows each case and
   events round-trip through JSON. Events support positional
   match patterns, e.g. `case ValueChanged(device, Temperature(), old, new)`.
+- Serialized device events include a state snapshot. Decoding the event
+  restores device and capability values and timestamps, including typed
+  `LightState` and `PowerReading` values in `ValueChanged` events.
 - Numeric writes with a preset name are checked against the declared presets.
 
 ### Added
