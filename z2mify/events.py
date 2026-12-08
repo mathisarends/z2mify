@@ -56,7 +56,7 @@ class Event(BaseModel):
 class _DeviceEvent(Event):
     device: Device
 
-    @computed_field(repr=False)  # type: ignore[prop-decorator]
+    @computed_field(repr=False)
     @property
     def device_state(self) -> DeviceState:
         return self.device.state

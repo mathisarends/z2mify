@@ -37,12 +37,17 @@ class Commander(ABC):
 
     @property
     @abstractmethod
-    def command_timeout(self) -> float: ...
+    def command_timeout(self) -> float:
+        """Seconds a confirmed command waits for the matching state report."""
 
     @abstractmethod
     async def publish_command(
         self, name: str, command: Command, payload: Mapping[str, JsonValue]
-    ) -> None: ...
+    ) -> None:
+        """Publish `payload` to `<base>/<name>/<command>`.
+
+        Raises `ConnectionFailed` when the client has no broker session.
+        """
 
 
 class LiveEntity:
@@ -60,7 +65,7 @@ class LiveEntity:
 
     def merge(self, payload: Mapping[str, Any], received_at: datetime) -> None:
         """Merge a (possibly partial) state report into the cache."""
-        seen = parse_last_seen(payload.get("last_seen"))
+        seen = _parse_last_seen(payload.get("last_seen"))
         at = seen or received_at
         for key, value in payload.items():
             self.values[key] = value
@@ -155,7 +160,7 @@ def _present(_: object) -> bool:
     return True
 
 
-def parse_last_seen(raw: object) -> datetime | None:
+def _parse_last_seen(raw: object) -> datetime | None:
     """Read `last_seen` in every format Zigbee2MQTT publishes.
 
     `ISO_8601`, `ISO_8601_local` are strings, `epoch` is milliseconds.

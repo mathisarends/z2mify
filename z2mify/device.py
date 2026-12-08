@@ -152,7 +152,8 @@ class _Controllable(BaseModel):
     def _validate(self, payload: Mapping[str, JsonValue]) -> None:
         pass
 
-    def _toggled(self, payload: Mapping[str, JsonValue]) -> Collection[str]:
+    # Groups never confirm a toggle; Device overrides this and reads the payload.
+    def _toggled(self, payload: Mapping[str, JsonValue]) -> Collection[str]:  # noqa: ARG002
         return ()
 
     def _values(self) -> dict[str, Any]:
@@ -215,13 +216,13 @@ class Device(_Controllable):
             and not self.disabled
         )
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def available(self) -> bool | None:
         """`None` when Zigbee2MQTT's availability tracking is disabled."""
         return self._live.available
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def last_seen(self) -> datetime | None:
         return self._live.last_seen

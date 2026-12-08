@@ -32,12 +32,14 @@ z2mify = "z2mify.cli:main"
 [dependency-groups]
 dev = [
     "mypy>=1.18",
-    "pre-commit>=4.0",
+    "prek>=0.6.1,<0.7",
+    "pylint>=4.1.5,<5",
     "pytest>=9.0",
     "pytest-asyncio>=1.5",
     "pytest-cov>=7.0",
     "ruff>=0.14",
     "smelt-cli>=0.22,<0.23",
+    "ty>=1.3,<2",
 ]
 release = [
     "twine>=6.0",
@@ -76,6 +78,9 @@ files = ["z2mify", "tests"]
 plugins = ["pydantic.mypy"]
 strict = true
 python_version = "3.12"
+# Pydantic documents `@computed_field` stacked on `@property`, which mypy
+# reports on every computed field.
+disable_error_code = ["prop-decorator"]
 
 [[tool.mypy.overrides]]
 module = "tests.*"
@@ -87,14 +92,69 @@ target-version = "py312"
 line-length = 88
 
 [tool.ruff.lint]
-select = ["ASYNC", "B", "C4", "E", "F", "I", "RUF", "SIM", "TID252", "UP"]
+select = [
+    "ASYNC", "B", "C4", "E", "F", "I", "RUF", "SIM", "TID252", "UP",
+    # Readability: bounded complexity and canonical expressions.
+    "C90", "PLR0911", "PLR0912", "PLR0915", "PERF", "PIE", "RET",
+    # Imports at module scope and pathlib instead of os.path.
+    "PLC0415", "PTH",
+    # Interface hygiene: unused parameters and boolean flags passed by keyword.
+    "ARG", "FBT",
+    # Timestamps are timezone-aware and log calls format lazily.
+    "DTZ", "G", "LOG",
+    # A library does not print.
+    "T20",
+]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["TID252"]
-"tests/*" = ["E501"]
+# The debug command writes its report to stdout.
+"z2mify/cli.py" = ["T20"]
+# Fixtures requested for their side effects, pytest hook signatures and event
+# handler fakes have parameters a test does not read.
+"tests/*" = ["ARG", "E501"]
 
 [tool.ruff.lint.isort]
 combine-as-imports = true
+
+[tool.ty.environment]
+python-version = "3.12"
+python-platform = "all"
+
+[tool.ty.src]
+include = ["z2mify", "tests"]
+
+[tool.ty.rules]
+unused-ignore-comment = "error"
+
+[tool.pylint.main]
+py-version = "3.12"
+recursive = true
+prefer-stubs = true
+persistent = false
+
+[tool.pylint.messages_control]
+# Ruff owns syntax and style, mypy and ty own types, Smelt owns architecture.
+# Pylint adds control-flow, iteration-mutation and override checks.
+# `invalid-overridden-method` stays off: async generators and
+# `@asynccontextmanager` methods implement the transport's `messages()` and
+# `connect()` contracts, which pylint reports as wrong overrides.
+disable = ["all"]
+enable = [
+    "F",
+    "possibly-used-before-assignment",
+    "used-before-assignment",
+    "modified-iterating-list",
+    "modified-iterating-dict",
+    "modified-iterating-set",
+    "arguments-renamed",
+    "overridden-final-method",
+    "subclassed-final-class",
+]
+
+[tool.pylint.reports]
+reports = false
+score = false

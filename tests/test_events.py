@@ -217,7 +217,8 @@ async def test_failing_handlers_are_logged(
 def test_rejects_unknown_filter_kinds() -> None:
     fake = FakeZ2M()
     with pytest.raises(TypeError):
-        fake.client().events(int)  # type: ignore[arg-type]
+        # A kind outside the declared types is the input under test.
+        fake.client().events(int)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
 
 async def test_value_changes_dump_to_json(fake: FakeZ2M) -> None:

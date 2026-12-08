@@ -1,3 +1,6 @@
+# z2mify's architecture and style guide as checks.
+# Rule details: `uv run smelt explain <rule>`. Rules for a file: `uv run smelt context <path> --guide`.
+# Run: uv run smelt check --fail-on warning
 version: 2
 
 project:
@@ -10,74 +13,138 @@ project:
 
 architecture:
   import_graph:
-    transitive: true
     cycles: [modules]
     # Models refer to each other only in type annotations.
     type_checking_cycles: ignore
+  # Dependencies point downwards: errors <- protocol <- model <- registry <- client.
+  # The transport sits beside them and only the client and the test broker use it.
   layers:
+    # Exceptions every other layer raises.
+    errors:
+      modules: [z2mify.errors]
+      third_party: {default: deny}
+    # Zigbee2MQTT's own vocabulary: exposes as published and the live state and
+    # command seam that models delegate to.
+    protocol:
+      modules: [z2mify.exposes, z2mify.live]
+      may_depend_on: [errors]
+      third_party: {default: deny, allow: [pydantic]}
+    # Typed, vendor-neutral models built from exposes.
     model:
       modules:
-        - z2mify.errors
-        - z2mify.exposes
-        - z2mify.live
         - z2mify.capabilities
         - z2mify.device
-        - z2mify.rooms
         - z2mify.events
-        - z2mify.registry
+        - z2mify.rooms
+      may_depend_on: [errors, protocol]
       third_party: {default: deny, allow: [pydantic]}
+    # Decodes bridge payloads into models and events, without a broker.
+    registry:
+      modules: [z2mify.registry]
+      may_depend_on: [errors, protocol, model]
+      third_party: {default: deny, allow: [pydantic]}
+    # The only module that knows aiomqtt.
     transport:
       modules: [z2mify.transport]
-      may_depend_on: [model]
+      may_depend_on: [errors]
       third_party: {default: deny, allow: [aiomqtt]}
-    # Outer layers reach aiomqtt only through the transport.
+    # Connects a transport to the registry.
     client:
       modules: [z2mify.client]
-      may_depend_on: [model, transport]
-      third_party: {default: deny, allow: [pydantic, aiomqtt]}
+      may_depend_on: [errors, protocol, model, registry, transport]
+      third_party: {default: deny, allow: [pydantic]}
+    # In-memory broker for consumer tests; it replaces the transport, not the client.
     testing:
       modules: [z2mify.testing]
-      may_depend_on: [model, transport, client]
-      third_party: {default: deny, allow: [pydantic, aiomqtt]}
+      may_depend_on: [errors, protocol, transport, client]
+      third_party: {default: deny}
     cli:
       modules: [z2mify.cli, z2mify.__main__]
-      may_depend_on: [model, transport, client]
-      third_party: {default: deny, allow: [pydantic, aiomqtt]}
+      may_depend_on: [errors, model, client]
+      third_party: {default: deny, allow: [pydantic]}
+    # The public facade re-exports models and the client, never the internals.
     api:
       modules: [z2mify]
-      may_depend_on: [model, transport, client]
-      third_party: {default: deny, allow: [pydantic, aiomqtt]}
+      may_depend_on: [errors, protocol, model, client]
+      third_party: {default: deny}
 
 style:
   private_modules: forbid
   reexports: all
   str_enum_values: explicit
+  future_annotations: when-needed
+  forbidden_names: [utils, helpers, util, helper, common, misc]
+  forbidden_class_affixes: [Base, Abstract, Impl]
+  type_dispatch: {style: match}
+
+ignore:
+  - rule: visibility/foreign-private-access
+    paths: [z2mify/registry.py]
+    reason: >-
+      The registry builds devices and groups and binds their live state and
+      endpoint metadata. Device keeps these private so consumers cannot replace them.
 
 rules:
+  # Architecture
   architecture/layer-boundary: error
   architecture/forbidden-third-party-import: error
   architecture/import-cycle: error
   architecture/uncovered-source: error
   architecture/shared-imports-feature: error
-
+  architecture/unclassified-module: error
+  # Layout
+  layout/forbidden-module-name: error
+  layout/forbidden-private-module: error
+  layout/definition-order: warning
+  layout/misplaced-private-constant: warning
+  layout/misplaced-module-logger: warning
+  layout/misplaced-static-helper: warning
+  layout/redundant-module-name: warning
+  layout/redundant-comment: warning
+  # Visibility
+  visibility/misplaced-dunder-all: error
+  visibility/reexport-convention: warning
+  visibility/deep-package-reexport: warning
+  visibility/foreign-package-reexport: warning
+  visibility/internal-public-member: warning
+  visibility/internal-public-module-symbol: warning
+  visibility/internal-public-attribute: warning
+  visibility/foreign-private-access: warning
+  visibility/test-only-public-attribute: warning
+  # Modeling
+  modeling/forbidden-class-affix: error
+  modeling/prefer-error-name: warning
+  modeling/str-enum-value-convention: warning
+  modeling/redundant-str-enum-value: warning
+  modeling/prefer-str-enum-discriminator: warning
+  modeling/duplicate-class-name: warning
+  modeling/mutable-field-in-frozen-dataclass: warning
+  # Typing
+  typing/forbidden-future-annotations: error
+  typing/redundant-future-annotations: warning
+  typing/implicit-optional-default: warning
+  typing/deprecated-async-contextmanager-return: warning
+  typing/duplicate-literal-type: warning
+  typing/duplicate-enum-literal: warning
+  typing/prefer-inline-type-parameters: warning
+  # Complexity
   complexity/excess-positional-parameters: {severity: warning, max: 3}
   complexity/duplicate-function: warning
+  complexity/forbidden-nested-conditional: warning
+  # Idioms
   idioms/bundled-instance-assignment: warning
   idioms/missing-broad-except-reason: warning
   idioms/duplicate-narrowing-assert: warning
   idioms/redundant-getattr: warning
-  layout/forbidden-private-module: error
-  layout/misplaced-module-logger: warning
-  layout/redundant-comment: warning
-  modeling/str-enum-value-convention: warning
-  modeling/mutable-field-in-frozen-dataclass: warning
-  modeling/prefer-error-name: warning
-  typing/implicit-optional-default: warning
-  typing/deprecated-async-contextmanager-return: warning
-  visibility/misplaced-dunder-all: error
-  visibility/reexport-convention: warning
-
+  idioms/redundant-name-alias: warning
+  idioms/prefer-match-type-dispatch: warning
+  idioms/missing-interface-docstring: warning
+  # Suppressions
+  meta/missing-tool-suppression-reason: warning
+  # Tests
+  tests/private-access: error
   tests/string-patch-target: warning
+  tests/excess-patches: {severity: warning, max: 3}
   tests/missing-outcome-check: warning
   tests/vacuous-assertion: warning
   tests/unbounded-wait: warning
@@ -85,3 +152,13 @@ rules:
   tests/nondeterministic-data: warning
   tests/missing-skip-reason: warning
   tests/duplicate-fixture-name: warning
+  tests/duplicate-test-double: warning
+  tests/parameter-dependent-branch: warning
+  tests/independent-case-loop: warning
+  # Design reviews
+  complexity/inline-call-argument: hint
+  complexity/excess-constructor-decisions: {severity: hint, max: 2}
+  complexity/excess-constructor-parameters: hint
+  typing/anonymous-tuple-type: hint
+  layout/callee-before-caller: hint
+  tests/inline-cleanup: hint
