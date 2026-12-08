@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows
   at=...)` applies one Zigbee2MQTT message and returns its events, stamped with
   the given time, so recorded traffic replays deterministically.
 - `Z2M(clock=...)` stamps events and state updates with an injected clock.
+- `ValueChanged.retained` and `AvailabilityChanged.retained` tell values the
+  broker replayed from a retained message, for example on reconnect, from live
+  reports.
 
 ### Fixed
 

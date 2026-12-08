@@ -293,6 +293,18 @@ async def test_events_round_trip_through_json(fake: FakeZ2M) -> None:
             pytest.fail(f"unexpected events: {received!r}")
 
 
+async def test_marks_values_replayed_on_connect_as_retained(fake: FakeZ2M) -> None:
+    await fake.report(KLIMA, {"temperature": 19.0}, retain=True)
+    z2m = fake.client()
+    stream = z2m.events(Temperature)
+
+    async with z2m:
+        await fake.report(KLIMA, {"temperature": 20.0})
+        events = [e for e in await _drain(stream) if isinstance(e, ValueChanged)]
+
+    assert [(e.new, e.retained) for e in events] == [(19.0, True), (20.0, False)]
+
+
 async def test_queued_events_keep_the_state_they_were_emitted_with(
     fake: FakeZ2M,
 ) -> None:

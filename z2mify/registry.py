@@ -6,6 +6,7 @@ these methods and publishes the returned events.
 
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite
 from sys import float_info
@@ -92,6 +93,19 @@ class _BridgeGroup(BaseModel):
 _ENTRIES = TypeAdapter(list[object])
 
 
+@dataclass
+class _PendingState:
+    payload: dict[str, Any]
+    at: datetime
+    retained: bool
+
+
+@dataclass(frozen=True)
+class _PendingAvailability:
+    available: bool
+    retained: bool
+
+
 def _validate_state_numbers(value: object) -> None:
     match value:
         case float() if not isfinite(value):
@@ -117,8 +131,8 @@ class Registry:
         self._group_entries: dict[int, _BridgeGroup] = {}
         self._group_live: dict[int, LiveEntity] = {}
         self._by_name: dict[str, Device | Group] = {}
-        self._pending_state: dict[str, tuple[dict[str, Any], datetime]] = {}
-        self._pending_availability: dict[str, bool] = {}
+        self._pending_state: dict[str, _PendingState] = {}
+        self._pending_availability: dict[str, _PendingAvailability] = {}
         self.devices_loaded = False
         self.groups_loaded = False
 
@@ -223,13 +237,15 @@ class Registry:
         self._rebuild_groups()
         return self._replay_pending(at)
 
-    def apply_state(self, name: str, payload: object, at: datetime) -> list[AnyEvent]:
+    def apply_state(
+        self, name: str, payload: object, at: datetime, *, retained: bool = False
+    ) -> list[AnyEvent]:
         if not isinstance(payload, dict):
             raise ValueError(f"Expected a JSON object on {name!r}, got {payload!r}")
         _validate_state_numbers(payload)
         entity = self._by_name.get(name)
         if entity is None:
-            self._buffer_state(name, payload, at)
+            self._buffer_state(name, payload, at, retained=retained)
             return []
         live = entity._live
         if not isinstance(entity, Device):
@@ -247,32 +263,42 @@ class Registry:
                 capability=c,
                 old=old,
                 new=c.value,
+                retained=retained,
             )
             for c, old in zip(touched, before, strict=True)
         ]
 
     def apply_availability(
-        self, name: str, payload: object, at: datetime
+        self, name: str, payload: object, at: datetime, *, retained: bool = False
     ) -> list[AnyEvent]:
         available = parse_availability(payload)
         if available is None:
             raise ValueError(f"Unknown availability payload {payload!r}")
-        return self._set_availability(name, at, available=available)
+        return self._set_availability(
+            name, at, _PendingAvailability(available=available, retained=retained)
+        )
 
     def _set_availability(
-        self, name: str, at: datetime, *, available: bool
+        self, name: str, at: datetime, report: _PendingAvailability
     ) -> list[AnyEvent]:
         entity = self._by_name.get(name)
         if entity is None:
             if len(self._pending_availability) < _MAX_PENDING:
-                self._pending_availability[name] = available
+                self._pending_availability[name] = report
             return []
         live = entity._live
-        if live.available == available:
+        if live.available == report.available:
             return []
-        live.available = available
+        live.available = report.available
         if isinstance(entity, Device):
-            return [AvailabilityChanged(at=at, device=entity, available=available)]
+            return [
+                AvailabilityChanged(
+                    at=at,
+                    device=entity,
+                    available=report.available,
+                    retained=report.retained,
+                )
+            ]
         return []
 
     def _build_device(self, parsed: _BridgeDevice, ieee: str) -> Device:
@@ -349,23 +375,29 @@ class Registry:
         self._by_name = by_name
 
     def _buffer_state(
-        self, name: str, payload: Mapping[str, Any], at: datetime
+        self, name: str, payload: Mapping[str, Any], at: datetime, *, retained: bool
     ) -> None:
         pending = self._pending_state.get(name)
         if pending is not None:
-            pending[0].update(payload)
-            self._pending_state[name] = (pending[0], at)
+            pending.payload.update(payload)
+            pending.at = at
+            # One live message makes the merged state current.
+            pending.retained = pending.retained and retained
         elif len(self._pending_state) < _MAX_PENDING:
-            self._pending_state[name] = (dict(payload), at)
+            self._pending_state[name] = _PendingState(dict(payload), at, retained)
 
     def _replay_pending(self, at: datetime) -> list[AnyEvent]:
         events: list[AnyEvent] = []
         for name in [n for n in self._pending_availability if n in self._by_name]:
-            available = self._pending_availability.pop(name)
-            events.extend(self._set_availability(name, at, available=available))
+            report = self._pending_availability.pop(name)
+            events.extend(self._set_availability(name, at, report))
         for name in [n for n in self._pending_state if n in self._by_name]:
-            payload, received_at = self._pending_state.pop(name)
-            events.extend(self.apply_state(name, payload, received_at))
+            pending = self._pending_state.pop(name)
+            events.extend(
+                self.apply_state(
+                    name, pending.payload, pending.at, retained=pending.retained
+                )
+            )
         return events
 
 
