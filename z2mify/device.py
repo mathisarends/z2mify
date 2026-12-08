@@ -149,6 +149,7 @@ class Device(_Controllable):
     disabled: bool = False
     raw_features: tuple[RawFeature, ...] = ()
 
+    _endpoint_names: dict[str, str] = PrivateAttr(default_factory=dict)
     _exposes: dict[str, Expose] = PrivateAttr(default_factory=dict)
 
     @property
@@ -290,7 +291,12 @@ class DeviceCollection(Sequence[Device]):
         The coordinator and unsupported, disabled or not fully interviewed
         devices are skipped unless `include_unusable` is set.
         """
-        return self.filter(lambda d: (include_unusable or d.usable) and d.has(kind))
+        return self.filter(
+            lambda d: (
+                (include_unusable or d.usable)
+                and any(isinstance(c, kind) for c in d._all_capabilities())
+            )
+        )
 
     def in_room(self, room: str) -> "DeviceCollection":
         return self.filter(lambda d: d.room == room)
