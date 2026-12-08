@@ -25,6 +25,7 @@ from z2mify import (
     LinkQuality,
     Occupancy,
     PowerMeter,
+    Presence,
     Pressure,
     RawFeature,
     Switch,
@@ -164,11 +165,23 @@ def test_maps_occupancy_illuminance_and_contact(registry: Registry) -> None:
     assert door.has(Contact)
 
 
+def test_maps_radar_presence_apart_from_motion(registry: Registry) -> None:
+    radar = registry.device("wohnzimmer/praesenz")
+    motion = registry.device("arbeitszimmer/bewegung")
+
+    assert radar.has(Presence) and radar.has(Illuminance)
+    assert not radar.has(Occupancy)
+    assert radar.presence.name == "presence"
+    assert not motion.has(Presence)
+
+    registry.apply_state("wohnzimmer/praesenz", {"presence": True}, AT)
+    assert radar.presence.value is True
+
+
 def test_preserves_unknown_exposes_as_raw_features(registry: Registry) -> None:
     presence = registry.device("wohnzimmer/praesenz")
 
     assert {r.name for r in presence.raw_features} == {
-        "presence",
         "target_distance",
         "fading_time",
         "motion_state",

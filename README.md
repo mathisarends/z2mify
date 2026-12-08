@@ -98,7 +98,8 @@ Capabilities are attributes in snake_case. Reading one a device lacks raises
 | `Temperature` | `temperature` | `float` °C | read |
 | `Humidity` | `humidity` | `float` % | read |
 | `Pressure` | `pressure` | `float` hPa | read |
-| `Occupancy` | `occupancy` | `bool` | read |
+| `Occupancy` | `occupancy` | `bool`, motion (PIR) | read |
+| `Presence` | `presence` | `bool`, presence (mmWave radar) | read |
 | `Illuminance` | `illuminance` | `float` lx | read |
 | `Contact` | `contact` | `bool`, `True` = closed | read |
 | `Battery` | `battery` | `int` % | read |

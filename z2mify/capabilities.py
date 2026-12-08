@@ -51,6 +51,7 @@ class CapabilityType(StrEnum):
     BATTERY = "battery"
     LINK_QUALITY = "link_quality"
     OCCUPANCY = "occupancy"
+    PRESENCE = "presence"
     CONTACT = "contact"
     SWITCH = "switch"
     LIGHT = "light"
@@ -192,7 +193,15 @@ class BinarySensor(Capability):
 
 
 class Occupancy(BinarySensor):
+    """Motion, typically from a PIR sensor: `True` after movement, until a timeout."""
+
     type: Literal[CapabilityType.OCCUPANCY] = CapabilityType.OCCUPANCY
+
+
+class Presence(BinarySensor):
+    """Someone is there, from a mmWave radar that also sees people who sit still."""
+
+    type: Literal[CapabilityType.PRESENCE] = CapabilityType.PRESENCE
 
 
 class Contact(BinarySensor):
@@ -499,6 +508,7 @@ type AnyCapability = Annotated[
     | Battery
     | LinkQuality
     | Occupancy
+    | Presence
     | Contact
     | Switch
     | Light
@@ -580,8 +590,9 @@ _NUMERIC_SENSORS: Mapping[str, type[_NumericSensors]] = {
     "battery": Battery,
     "linkquality": LinkQuality,
 }
-_BINARY_SENSORS: Mapping[str, type[Occupancy | Contact]] = {
+_BINARY_SENSORS: Mapping[str, type[Occupancy | Presence | Contact]] = {
     "occupancy": Occupancy,
+    "presence": Presence,
     "contact": Contact,
 }
 _POWER_FEATURES = ("power", "energy", "voltage", "current")

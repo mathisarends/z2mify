@@ -24,6 +24,10 @@ All notable changes to this project are documented here. The format follows
   itself is running, from its retained `bridge/state`, also while the broker
   stays up. `FakeZ2M` reports itself online and offers `set_bridge_state()`.
 
+- `Presence`, `device.presence`: the binary `presence` of mmWave radar
+  sensors, which also see people sit still. It was a raw feature before and
+  stays apart from `Occupancy`, the motion of PIR sensors.
+
 ### Deprecated
 
 - `include_unchanged` on `events()` and `on()`. Subscribe to `StateReported`,
