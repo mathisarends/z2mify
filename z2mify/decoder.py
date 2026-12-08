@@ -75,6 +75,14 @@ class Decoder:
         """Whether Zigbee2MQTT is running, from `bridge/state`; `None` until known."""
         return self._bridge_online
 
+    def forget_bridge_state(self) -> None:
+        """Treat the bridge state as unknown, e.g. while the broker is unreachable.
+
+        The next `bridge/state` emits `BridgeStateChanged` again, even when it
+        repeats the state from before.
+        """
+        self._bridge_online = None
+
     @property
     def devices_loaded(self) -> bool:
         """Whether a `bridge/devices` message was decoded."""

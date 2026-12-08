@@ -47,6 +47,7 @@ class EventType(StrEnum):
     CONNECTION_LOST = "connection_lost"
     CONNECTION_RESTORED = "connection_restored"
     BRIDGE_STATE_CHANGED = "bridge_state_changed"
+    RESYNCED = "resynced"
 
 
 class Event(BaseModel):
@@ -223,6 +224,18 @@ class ConnectionRestored(Event):
     type: Literal[EventType.CONNECTION_RESTORED] = EventType.CONNECTION_RESTORED
 
 
+class Resynced(Event):
+    """The broker replayed every retained message after a reconnect.
+
+    Between `ConnectionRestored` and this event, devices, state, availability
+    and `bridge_online` may still show the state from before the outage.
+    """
+
+    __match_args__ = ("at",)
+
+    type: Literal[EventType.RESYNCED] = EventType.RESYNCED
+
+
 class BridgeStateChanged(Event):
     """Zigbee2MQTT itself went online or offline, while the broker may stay up.
 
@@ -247,6 +260,7 @@ type AnyEvent = Annotated[
     | DeviceRenamed
     | ConnectionLost
     | ConnectionRestored
+    | Resynced
     | BridgeStateChanged,
     Field(discriminator="type"),
 ]
@@ -258,7 +272,7 @@ Streams yield `AnyEvent`, so `match` narrows each case for type checkers:
 match event:
     case ValueChanged(device, Temperature(), old, new): ...
     case AvailabilityChanged(device, available): ...
-    case ConnectionLost() | ConnectionRestored(): ...
+    case ConnectionLost() | ConnectionRestored() | Resynced(): ...
 ```
 """
 
@@ -334,7 +348,12 @@ class EventFilter:
             case _ if self.capabilities:
                 return False
         match event:
-            case ConnectionLost() | ConnectionRestored() | BridgeStateChanged():
+            case (
+                ConnectionLost()
+                | ConnectionRestored()
+                | Resynced()
+                | BridgeStateChanged()
+            ):
                 return self.device is None and self.room is None and self.group is None
             case _:
                 return self._matches_device(event.device, groups)

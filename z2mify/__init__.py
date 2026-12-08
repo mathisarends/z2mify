@@ -54,6 +54,7 @@ from .events import (
     Event,
     EventStream,
     EventType,
+    Resynced,
     StateReported,
     ValueChanged,
 )
@@ -132,6 +133,7 @@ __all__ = [
     "Preset",
     "Pressure",
     "RawFeature",
+    "Resynced",
     "RoomResolver",
     "SpecificExpose",
     "StateReported",

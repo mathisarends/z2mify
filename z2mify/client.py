@@ -23,6 +23,7 @@ from z2mify.events import (
     EventStream,
     Handler,
     Kind,
+    Resynced,
 )
 from z2mify.live import Command, Commander
 from z2mify.rooms import RoomResolver
@@ -101,6 +102,7 @@ class Z2M(Commander):
         self._loaded = asyncio.Event()
         self._settled = asyncio.Event()
         self._sync_seen = False
+        self._resyncing = False
         self._sync_topic = f"z2mify/sync/{self.client_id}"
 
     async def __aenter__(self) -> Self:
@@ -121,10 +123,12 @@ class Z2M(Commander):
 
     @property
     def bridge_online(self) -> bool | None:
-        """Whether Zigbee2MQTT itself is running; `None` until it reported.
+        """Whether Zigbee2MQTT itself is running; `None` while unknown.
 
-        `connected` is about the broker. Zigbee2MQTT can stop while the broker
-        stays up; then no reports arrive and cached values grow old.
+        It is unknown until Zigbee2MQTT reported and while the broker is
+        unreachable. `connected` is about the broker. Zigbee2MQTT can stop
+        while the broker stays up; then no reports arrive and cached values
+        grow old.
         """
         return self._decoder.bridge_online
 
@@ -148,6 +152,7 @@ class Z2M(Commander):
         self._loaded = asyncio.Event()
         self._settled = asyncio.Event()
         self._sync_seen = False
+        self._resyncing = False
         self._decoder.reset_readiness()
         self._first_session = loop.create_future()
         self._task = asyncio.create_task(self._run(), name=f"z2mify {self.client_id}")
@@ -183,6 +188,7 @@ class Z2M(Commander):
                 if not task.cancelled():
                     raise
         self._session = None
+        self._decoder.forget_bridge_state()
         self._bus.close()
 
     @property
@@ -287,6 +293,7 @@ class Z2M(Commander):
                     self._session = session
                     was_up = True
                     if first.done():
+                        self._resyncing = True
                         self._publish([ConnectionRestored(at=self._clock())])
                     else:
                         first.set_result(None)
@@ -307,6 +314,7 @@ class Z2M(Commander):
                     return
                 if was_up:
                     logger.warning("Lost the MQTT connection: %s", error)
+                    self._decoder.forget_bridge_state()
                     self._publish([ConnectionLost(at=self._clock())])
                 else:
                     logger.debug("Reconnect failed: %s", error)
@@ -315,7 +323,12 @@ class Z2M(Commander):
 
     def _handle(self, message: Message) -> None:
         if message.topic == self._sync_topic:
+            # The broker sends retained messages before our own later
+            # publish, so the echo marks the end of the retained burst.
             self._sync_seen = True
+            if self._resyncing:
+                self._resyncing = False
+                self._publish([Resynced(at=self._clock())])
         else:
             events = self._decoder.feed(
                 message.topic,

@@ -24,6 +24,7 @@ from z2mify import (
     Occupancy,
     PowerMeter,
     PowerReading,
+    Resynced,
     StateReported,
     Temperature,
     ValueChanged,
@@ -309,6 +310,7 @@ def _describe(event: AnyEvent) -> str:
             StateReported()
             | ConnectionLost()
             | ConnectionRestored()
+            | Resynced()
             | BridgeStateChanged()
         ):
             return str(event.type)

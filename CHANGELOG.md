@@ -10,6 +10,15 @@ All notable changes to this project are documented here. The format follows
 
 - `z2mify.transport` is documented as public API: `Transport`, `Session`,
   `Message`, `BrokerAddress` and `MqttTransport` for `Z2M(transport=...)`.
+- `Resynced`, emitted after `ConnectionRestored` once the broker has replayed
+  the retained messages, so devices, state and `bridge_online` are current
+  again.
+
+### Fixed
+
+- `bridge_online` is `None` while the broker is unreachable and after
+  `close()`. The retained `bridge/state` after a reconnect emits
+  `BridgeStateChanged` again, even when it repeats the state from before.
 
 ## [0.3.0] - 2026-12-08
 
