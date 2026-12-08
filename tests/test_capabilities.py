@@ -5,7 +5,7 @@ import pytest
 from tests.conftest import AT
 from z2mify import Illuminance, Light, PowerReading, RawFeature
 from z2mify.capabilities import build_capabilities
-from z2mify.exposes import Expose
+from z2mify.exposes import Expose, parse_exposes
 from z2mify.registry import Registry
 
 
@@ -17,7 +17,7 @@ def registry(bridge_devices: list[dict[str, Any]]) -> Registry:
 
 
 def _exposes(*raw: dict[str, Any]) -> list[Expose]:
-    return [Expose.model_validate(e) for e in raw]
+    return parse_exposes(raw)
 
 
 def test_values_are_none_until_reported(registry: Registry) -> None:

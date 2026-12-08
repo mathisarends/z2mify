@@ -8,12 +8,30 @@ reads its value from the shared live state, so reads never touch the network.
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
-from typing import Any, ClassVar, Self
+from enum import StrEnum
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, JsonValue, PrivateAttr, computed_field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    PrivateAttr,
+    computed_field,
+)
 
 from z2mify.errors import CapabilityNotWritable
-from z2mify.exposes import Access, Expose
+from z2mify.exposes import (
+    Access,
+    BinaryExpose,
+    CompositeExpose,
+    Expose,
+    ExposedFeature,
+    LightExpose,
+    NumericExpose,
+    SwitchExpose,
+    keyed,
+)
 from z2mify.live import Expectation, LiveEntity
 
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -21,18 +39,33 @@ _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 _ROUNDING_TOLERANCE = 2
 
 
+class CapabilityType(StrEnum):
+    """What a capability is; also its attribute name on `Device`."""
+
+    TEMPERATURE = "temperature"
+    HUMIDITY = "humidity"
+    PRESSURE = "pressure"
+    ILLUMINANCE = "illuminance"
+    BATTERY = "battery"
+    LINK_QUALITY = "link_quality"
+    OCCUPANCY = "occupancy"
+    CONTACT = "contact"
+    SWITCH = "switch"
+    LIGHT = "light"
+    POWER_METER = "power_meter"
+    RAW = "raw"
+
+
 class Capability(BaseModel):
     """Base class of every capability.
 
-    `name` is the snake_case attribute the capability is reachable under on a
-    device, suffixed with the endpoint for multi-endpoint devices
-    (`switch_l1`).
+    `type` is the snake_case attribute the capability is reachable under on a
+    device; `name` adds the endpoint for multi-endpoint devices (`switch_l1`).
     """
 
     model_config = ConfigDict(frozen=True)
 
-    attribute: ClassVar[str]
-    writable: ClassVar[bool] = False
+    type: CapabilityType
 
     endpoint: str | None = None
     access: int = Access.PUBLISHED
@@ -42,8 +75,8 @@ class Capability(BaseModel):
     @property
     def name(self) -> str:
         if self.endpoint is None:
-            return self.attribute
-        return f"{self.attribute}_{self.endpoint}"
+            return str(self.type)
+        return f"{self.type}_{self.endpoint}"
 
     @property
     def keys(self) -> tuple[str, ...]:
@@ -96,19 +129,19 @@ class NumericSensor(Capability):
 
 
 class Temperature(NumericSensor):
-    attribute = "temperature"
+    type: Literal[CapabilityType.TEMPERATURE] = CapabilityType.TEMPERATURE
 
 
 class Humidity(NumericSensor):
-    attribute = "humidity"
+    type: Literal[CapabilityType.HUMIDITY] = CapabilityType.HUMIDITY
 
 
 class Pressure(NumericSensor):
-    attribute = "pressure"
+    type: Literal[CapabilityType.PRESSURE] = CapabilityType.PRESSURE
 
 
 class Illuminance(NumericSensor):
-    attribute = "illuminance"
+    type: Literal[CapabilityType.ILLUMINANCE] = CapabilityType.ILLUMINANCE
 
 
 class _IntegerSensor(NumericSensor):
@@ -122,11 +155,11 @@ class _IntegerSensor(NumericSensor):
 
 
 class Battery(_IntegerSensor):
-    attribute = "battery"
+    type: Literal[CapabilityType.BATTERY] = CapabilityType.BATTERY
 
 
 class LinkQuality(_IntegerSensor):
-    attribute = "link_quality"
+    type: Literal[CapabilityType.LINK_QUALITY] = CapabilityType.LINK_QUALITY
 
 
 class BinarySensor(Capability):
@@ -150,13 +183,13 @@ class BinarySensor(Capability):
 
 
 class Occupancy(BinarySensor):
-    attribute = "occupancy"
+    type: Literal[CapabilityType.OCCUPANCY] = CapabilityType.OCCUPANCY
 
 
 class Contact(BinarySensor):
     """`True` means closed, following Zigbee2MQTT."""
 
-    attribute = "contact"
+    type: Literal[CapabilityType.CONTACT] = CapabilityType.CONTACT
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -168,8 +201,7 @@ class Contact(BinarySensor):
 
 
 class Switch(Capability):
-    attribute = "switch"
-    writable = True
+    type: Literal[CapabilityType.SWITCH] = CapabilityType.SWITCH
 
     key: str
     value_on: JsonValue = "ON"
@@ -230,8 +262,7 @@ class Light(Capability):
     steps (usually `(0, 254)`) and `color_temp_range` in mireds.
     """
 
-    attribute = "light"
-    writable = True
+    type: Literal[CapabilityType.LIGHT] = CapabilityType.LIGHT
 
     state_key: str
     value_on: JsonValue = "ON"
@@ -386,7 +417,7 @@ class PowerReading(BaseModel):
 
 
 class PowerMeter(Capability):
-    attribute = "power_meter"
+    type: Literal[CapabilityType.POWER_METER] = CapabilityType.POWER_METER
 
     power_key: str | None = None
     energy_key: str | None = None
@@ -428,10 +459,10 @@ class PowerMeter(Capability):
 class RawFeature(Capability):
     """An expose z2mify has no typed capability for, preserved as-is."""
 
-    attribute = "raw"
+    type: Literal[CapabilityType.RAW] = CapabilityType.RAW
 
     feature: str
-    type: str
+    expose_type: str
     key: str | None = None
     unit: str | None = None
 
@@ -448,6 +479,24 @@ class RawFeature(Capability):
     def value(self) -> JsonValue:
         value: JsonValue = self._raw(self.key)
         return value
+
+
+type AnyCapability = Annotated[
+    Temperature
+    | Humidity
+    | Pressure
+    | Illuminance
+    | Battery
+    | LinkQuality
+    | Occupancy
+    | Contact
+    | Switch
+    | Light
+    | PowerMeter
+    | RawFeature,
+    Field(discriminator="type"),
+]
+"""Any concrete capability, discriminated on its `type`."""
 
 
 def build_capabilities(
@@ -510,14 +559,18 @@ def _shared_light(lights: Sequence[Light]) -> Light:
     )
 
 
-_NUMERIC_SENSORS: Mapping[str, type[NumericSensor]] = {
+type _NumericSensors = (
+    Temperature | Humidity | Pressure | Illuminance | Battery | LinkQuality
+)
+
+_NUMERIC_SENSORS: Mapping[str, type[_NumericSensors]] = {
     "temperature": Temperature,
     "humidity": Humidity,
     "pressure": Pressure,
     "battery": Battery,
     "linkquality": LinkQuality,
 }
-_BINARY_SENSORS: Mapping[str, type[BinarySensor]] = {
+_BINARY_SENSORS: Mapping[str, type[Occupancy | Contact]] = {
     "occupancy": Occupancy,
     "contact": Contact,
 }
@@ -528,17 +581,34 @@ class _Builder:
     def __init__(self) -> None:
         self.capabilities: list[Capability] = []
         self.raw: list[RawFeature] = []
-        self.illuminance: dict[str | None, dict[str, Expose]] = {}
-        self.power: dict[str | None, dict[str, Expose]] = {}
+        self.illuminance: dict[str | None, dict[str, NumericExpose]] = {}
+        self.power: dict[str | None, dict[str, NumericExpose]] = {}
 
     def add(self, expose: Expose) -> None:
-        match expose.type:
-            case "light":
+        match expose:
+            case LightExpose():
                 self._add_light(expose)
-            case "switch":
+            case SwitchExpose():
                 self._add_switch(expose)
-            case "numeric" | "binary" if expose.key is not None:
-                self._add_generic(expose)
+            case NumericExpose(key=str(), name=str(name)) if name in _NUMERIC_SENSORS:
+                kind = _NUMERIC_SENSORS[name]
+                self.capabilities.append(_numeric(kind, expose, expose.endpoint))
+            case NumericExpose(
+                key=str(), name="illuminance" | "illuminance_lux" as name
+            ):
+                self.illuminance.setdefault(expose.endpoint, {})[name] = expose
+            case NumericExpose(key=str(), name=str(name)) if name in _POWER_FEATURES:
+                self.power.setdefault(expose.endpoint, {})[name] = expose
+            case BinaryExpose(key=str(key), name=str(name)) if name in _BINARY_SENSORS:
+                self.capabilities.append(
+                    _BINARY_SENSORS[name](
+                        key=key,
+                        endpoint=expose.endpoint,
+                        access=expose.access,
+                        value_on=expose.value_on,
+                        value_off=expose.value_off,
+                    )
+                )
             case _:
                 self._add_raw(expose)
 
@@ -564,56 +634,44 @@ class _Builder:
             )
         return self.capabilities, self.raw
 
-    def _add_generic(self, expose: Expose) -> None:
-        name = expose.name or expose.key or ""
-        if expose.type == "numeric" and name in _NUMERIC_SENSORS:
-            self.capabilities.append(
-                _numeric(_NUMERIC_SENSORS[name], expose, expose.endpoint)
-            )
-        elif expose.type == "numeric" and name in ("illuminance", "illuminance_lux"):
-            self.illuminance.setdefault(expose.endpoint, {})[name] = expose
-        elif expose.type == "numeric" and name in _POWER_FEATURES:
-            self.power.setdefault(expose.endpoint, {})[name] = expose
-        elif expose.type == "binary" and name in _BINARY_SENSORS:
-            assert expose.key is not None
-            self.capabilities.append(
-                _BINARY_SENSORS[name](
-                    key=expose.key,
-                    endpoint=expose.endpoint,
-                    access=expose.access,
-                    value_on=expose.value_on,
-                    value_off=expose.value_off,
-                )
-            )
-        else:
-            self._add_raw(expose)
-
-    def _add_switch(self, expose: Expose) -> None:
+    def _add_switch(self, expose: SwitchExpose) -> None:
         for feature in expose.features:
-            if feature.type == "binary" and feature.name == "state" and feature.key:
-                self.capabilities.append(
-                    Switch(
-                        key=feature.key,
-                        endpoint=feature.endpoint or expose.endpoint,
-                        access=feature.access,
-                        value_on=feature.value_on,
-                        value_off=feature.value_off,
-                        value_toggle=feature.value_toggle,
+            match feature:
+                case BinaryExpose(name="state", key=str(key)):
+                    self.capabilities.append(
+                        Switch(
+                            key=key,
+                            endpoint=feature.endpoint or expose.endpoint,
+                            access=feature.access,
+                            value_on=feature.value_on,
+                            value_off=feature.value_off,
+                            value_toggle=feature.value_toggle,
+                        )
                     )
-                )
-            else:
-                self._add_raw(feature)
+                case _:
+                    self._add_raw(feature)
 
-    def _add_light(self, expose: Expose) -> None:
-        by_name = {f.name: f for f in expose.features}
-        state = by_name.get("state")
+    def _add_light(self, expose: LightExpose) -> None:
+        state: BinaryExpose | None = None
+        brightness: NumericExpose | None = None
+        color_temp: NumericExpose | None = None
+        colors: list[CompositeExpose] = []
+        others: list[Expose] = []
+        for feature in expose.features:
+            match feature:
+                case BinaryExpose(name="state", key=str()):
+                    state = feature
+                case NumericExpose(name="brightness"):
+                    brightness = feature
+                case NumericExpose(name="color_temp"):
+                    color_temp = feature
+                case CompositeExpose(name="color_xy" | "color_hs"):
+                    colors.append(feature)
+                case _:
+                    others.append(feature)
         if state is None or state.key is None:
             self._add_raw(expose)
             return
-        brightness = by_name.get("brightness")
-        color_temp = by_name.get("color_temp")
-        colors = [f for f in expose.features if f.name in ("color_xy", "color_hs")]
-        used = {"state", "brightness", "color_temp", "color_xy", "color_hs"}
         self.capabilities.append(
             Light(
                 endpoint=state.endpoint or expose.endpoint,
@@ -631,17 +689,16 @@ class _Builder:
                 ),
             )
         )
-        for feature in expose.features:
-            if feature.name not in used:
-                self._add_raw(feature)
+        for feature in others:
+            self._add_raw(feature)
 
     def _add_raw(self, expose: Expose) -> None:
-        self.raw.extend(_raw_feature(e) for e in expose.keyed())
+        self.raw.extend(_raw_feature(e) for e in keyed(expose))
 
 
-def _numeric[N: NumericSensor](
-    kind: type[N], expose: Expose, endpoint: str | None
-) -> N:
+def _numeric(
+    kind: type[_NumericSensors], expose: NumericExpose, endpoint: str | None
+) -> _NumericSensors:
     assert expose.key is not None
     return kind(
         key=expose.key,
@@ -656,25 +713,27 @@ def _numeric[N: NumericSensor](
 def _raw_feature(expose: Expose) -> RawFeature:
     return RawFeature(
         feature=expose.name or expose.key or expose.type,
-        type=expose.type,
+        expose_type=expose.type,
         key=expose.key,
         endpoint=expose.endpoint,
         access=expose.access,
-        unit=expose.unit,
+        unit=expose.unit if isinstance(expose, NumericExpose) else None,
     )
 
 
 def _int_range(
-    expose: Expose | None, *, default: tuple[int, int] | None
+    expose: NumericExpose | None, *, default: tuple[int, int] | None
 ) -> tuple[int, int] | None:
-    if expose is None:
-        return None
-    if expose.value_min is None or expose.value_max is None:
-        return default
-    return round(expose.value_min), round(expose.value_max)
+    match expose:
+        case None:
+            return None
+        case NumericExpose(value_min=float(low), value_max=float(high)):
+            return round(low), round(high)
+        case _:
+            return default
 
 
-def _union_access(exposes: Iterable[Expose]) -> int:
+def _union_access(exposes: Iterable[ExposedFeature]) -> int:
     access = 0
     for expose in exposes:
         access |= expose.access

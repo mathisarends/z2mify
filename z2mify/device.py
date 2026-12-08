@@ -7,11 +7,11 @@ from pydantic import (
     ConfigDict,
     JsonValue,
     PrivateAttr,
-    SerializeAsAny,
     computed_field,
 )
 
 from z2mify.capabilities import (
+    AnyCapability,
     Battery,
     Capability,
     Contact,
@@ -50,7 +50,7 @@ class _Controllable(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     name: str
-    capabilities: tuple[SerializeAsAny[Capability], ...] = ()
+    capabilities: tuple[AnyCapability, ...] = ()
 
     _live: LiveEntity = PrivateAttr(default_factory=lambda: LiveEntity(""))
 

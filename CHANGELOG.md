@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Exposes are a discriminated union on the `ExposeType` StrEnum
+  (`NumericExpose`, `BinaryExpose`, `EnumExpose`, `TextExpose`,
+  `CompositeExpose`, `ListExpose`, `LightExpose`, `SwitchExpose`,
+  `SpecificExpose`, `UnknownExpose`) instead of one `Expose` model with every
+  field. Parse raw lists with `parse_exposes()`.
+- Capabilities carry a `type` from the `CapabilityType` StrEnum instead of the
+  `attribute` class variable; `AnyCapability` is their discriminated union.
+  `RawFeature.type` is now `RawFeature.expose_type`.
+- Events carry a `type` from the `EventType` StrEnum. Streams and handlers
+  receive `AnyEvent`, a discriminated union, so `match` narrows each case and
+  events round-trip through JSON. Events support positional
+  match patterns, e.g. `case ValueChanged(device, Temperature(), old, new)`.
+- Numeric writes with a preset name are checked against the declared presets.
+
 ### Added
 
 - `Z2M`, an async client that loads devices, groups and capabilities from

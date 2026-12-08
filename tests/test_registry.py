@@ -8,6 +8,7 @@ from z2mify import (
     AvailabilityChanged,
     Battery,
     CapabilityNotSupported,
+    CapabilityType,
     Contact,
     DeviceAdded,
     DeviceNotFound,
@@ -15,7 +16,6 @@ from z2mify import (
     DeviceRenamed,
     Humidity,
     Illuminance,
-    Light,
     LinkQuality,
     Occupancy,
     PowerMeter,
@@ -111,7 +111,7 @@ def test_preserves_unknown_exposes_as_raw_features(registry: Registry) -> None:
         "motion_state",
     }
     fading = next(r for r in presence.raw_features if r.name == "fading_time")
-    assert (fading.type, fading.unit, fading.access) == ("numeric", "s", 3)
+    assert (fading.expose_type, fading.unit, fading.access) == ("numeric", "s", 3)
 
 
 def test_maps_plugs_to_switch_and_power_meter(registry: Registry) -> None:
@@ -264,7 +264,11 @@ def test_diffs_device_lists(bridge_devices: list[dict[str, Any]]) -> None:
         (DeviceRenamed, "buero/klima"),
         (DeviceRemoved, "flur/tuer"),
     ]
-    assert changes[0].old_name == KLIMA  # type: ignore[attr-defined]
+    match changes[0]:
+        case DeviceRenamed(device, old_name):
+            assert (device.name, old_name) == ("buero/klima", KLIMA)
+        case other:
+            pytest.fail(f"expected a rename, got {other!r}")
     moved = registry.device("buero/klima")
     assert moved.temperature.value == 22.0
     assert moved.room == "buero"
@@ -318,4 +322,4 @@ def test_devices_dump_to_json(registry: Registry) -> None:
     assert dumped["available"] is None
     assert any(r["feature"] == "effect" for r in dumped["raw_features"])
     assert isinstance(registry.device(KLIMA).raw_features[0], RawFeature)
-    assert Light.attribute == "light"
+    assert registry.device(KLIMA).temperature.type is CapabilityType.TEMPERATURE
