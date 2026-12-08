@@ -215,6 +215,9 @@ async def test_reconnects_and_refreshes_from_retained_messages(fake: FakeZ2M) ->
             restored = await anext(stream)
 
         assert (type(lost), type(restored)) == (ConnectionLost, ConnectionRestored)
+        assert lost == ConnectionLost(
+            at=lost.at, reason="FakeZ2M dropped the connection"
+        )
         assert z2m.connected
         await fake.settle()
         assert z2m.device(KLIMA).temperature.value == 18.0

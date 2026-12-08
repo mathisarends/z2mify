@@ -213,9 +213,12 @@ class DeviceRenamed(_DeviceEvent):
 
 
 class ConnectionLost(Event):
-    __match_args__ = ("at",)
+    """The broker connection dropped; `reason` is the error that ended it."""
+
+    __match_args__ = ("at", "reason")
 
     type: Literal[EventType.CONNECTION_LOST] = EventType.CONNECTION_LOST
+    reason: str
 
 
 class ConnectionRestored(Event):
