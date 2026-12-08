@@ -1,9 +1,11 @@
 """Typed async Python client for Zigbee2MQTT."""
 
 from .capabilities import (
+    AnyCapability,
     Battery,
     BinarySensor,
     Capability,
+    CapabilityType,
     Contact,
     Humidity,
     Illuminance,
@@ -31,6 +33,7 @@ from .errors import (
     Z2MError,
 )
 from .events import (
+    AnyEvent,
     AvailabilityChanged,
     ConnectionLost,
     ConnectionRestored,
@@ -39,6 +42,7 @@ from .events import (
     DeviceRenamed,
     Event,
     EventStream,
+    EventType,
     ValueChanged,
 )
 from .exposes import (
@@ -63,6 +67,8 @@ from .rooms import RoomResolver
 __all__ = [
     "Z2M",
     "Access",
+    "AnyCapability",
+    "AnyEvent",
     "AvailabilityChanged",
     "Battery",
     "BinaryExpose",
@@ -70,6 +76,7 @@ __all__ = [
     "Capability",
     "CapabilityNotSupported",
     "CapabilityNotWritable",
+    "CapabilityType",
     "CommandTimeout",
     "CompositeExpose",
     "ConnectionFailed",
@@ -86,6 +93,7 @@ __all__ = [
     "EnumExpose",
     "Event",
     "EventStream",
+    "EventType",
     "Expose",
     "ExposeType",
     "ExposedFeature",

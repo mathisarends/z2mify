@@ -1,14 +1,19 @@
 import asyncio
 import logging
-from typing import Any
+from typing import Any, assert_never
 
 import pytest
+from pydantic import TypeAdapter
 
 from z2mify import (
+    AnyEvent,
     AvailabilityChanged,
+    ConnectionLost,
+    ConnectionRestored,
     Contact,
     DeviceAdded,
     DeviceRemoved,
+    DeviceRenamed,
     Event,
     Occupancy,
     Temperature,
@@ -28,8 +33,8 @@ def fake(
     return FakeZ2M(devices=bridge_devices, groups=bridge_groups)
 
 
-async def _drain(stream: Any) -> list[Event]:
-    events = []
+async def _drain(stream: Any) -> list[AnyEvent]:
+    events: list[AnyEvent] = []
     while True:
         try:
             async with asyncio.timeout(0.05):
@@ -221,3 +226,59 @@ async def test_value_changes_dump_to_json(fake: FakeZ2M) -> None:
         19.5,
         KLIMA,
     )
+
+
+def _describe(event: AnyEvent) -> str:
+    match event:
+        case ValueChanged(device, Temperature(unit=unit), old, new):
+            return f"{device.name}: {old} -> {new} {unit}"
+        case ValueChanged(device, capability, _, new):
+            return f"{device.name}: {capability.name} = {new}"
+        case AvailabilityChanged(device, available):
+            return f"{device.name} available={available}"
+        case DeviceAdded(device) | DeviceRemoved(device):
+            return f"{event.type}: {device.name}"
+        case DeviceRenamed(device, old_name):
+            return f"{old_name} -> {device.name}"
+        case ConnectionLost() | ConnectionRestored():
+            return str(event.type)
+        case _:
+            assert_never(event)
+
+
+async def test_events_dispatch_with_match(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        stream = z2m.events(device=KLIMA)
+        await fake.report(KLIMA, {"temperature": 21, "humidity": 40})
+        await fake.set_availability(KLIMA, online=True)
+
+        lines = [_describe(e) for e in await _drain(stream)]
+
+    assert lines == [
+        "arbeitszimmer/klima: None -> 21.0 °C",
+        "arbeitszimmer/klima: humidity = 40.0",
+        "arbeitszimmer/klima available=True",
+    ]
+
+
+async def test_events_round_trip_through_json(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        stream = z2m.events()
+        await fake.report(KLIMA, {"temperature": 19.5})
+        fake.rename_device(DOOR, "flur/haustuer")
+        await fake.settle()
+        sent = await _drain(stream)
+
+    adapter: TypeAdapter[list[AnyEvent]] = TypeAdapter(list[AnyEvent])
+    received = adapter.validate_json(adapter.dump_json(sent))
+
+    assert [type(e) for e in received] == [type(e) for e in sent]
+    match received:
+        case [
+            ValueChanged(_, Temperature() as capability, None, 19.5),
+            DeviceRenamed(device, old_name),
+        ]:
+            assert capability.key == "temperature"
+            assert (device.name, old_name) == ("flur/haustuer", DOOR)
+        case _:
+            pytest.fail(f"unexpected events: {received!r}")

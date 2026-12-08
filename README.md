@@ -100,6 +100,11 @@ Capabilities are attributes in snake_case. Reading one a device lacks raises
 | `Light` | `light` / `lights` | `LightState` | read/write |
 | `PowerMeter` | `power_meter` | `PowerReading` (W, kWh, V, A) | read |
 
+Every capability has a `type` (`CapabilityType.TEMPERATURE`, …), and
+`AnyCapability` is their discriminated union. Zigbee2MQTT's raw exposes are
+typed the same way (`NumericExpose`, `BinaryExpose`, `LightExpose`, … on an
+`ExposeType` enum), with `UnknownExpose` for types z2mify does not know yet.
+
 Units, ranges and enum values come from the expose and stay on the capability,
 for example `lamp.light.brightness_range == (0, 254)`. Multi-endpoint devices
 get one capability per endpoint: `wall.switches["left"]`. Exposes without a
@@ -148,6 +153,24 @@ reports produce no `ValueChanged` unless you pass `include_unchanged=True`,
 which helps with occupancy sensors that re-send `true`. Each stream has its own
 bounded queue (`maxsize=1000`); on overflow the oldest events are dropped, so a
 slow consumer never blocks the client.
+
+Streams yield `AnyEvent`, a union discriminated on `event.type`, so `match`
+dispatches on it and type checkers narrow each case. Event fields also
+match positionally:
+
+```python
+async for event in z2m.events(device="arbeitszimmer/klima"):
+    match event:
+        case ValueChanged(device, Temperature(unit=unit), old, new):
+            print(f"{device.name}: {old} -> {new} {unit}")
+        case AvailabilityChanged(device, available):
+            print(device.name, "online" if available else "offline")
+        case ConnectionLost() | ConnectionRestored():
+            print(event.type)
+```
+
+Events round-trip through JSON with `TypeAdapter(AnyEvent)`, so they can be
+sent to another process or an agent.
 
 ## Commands
 

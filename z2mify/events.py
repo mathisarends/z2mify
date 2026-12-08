@@ -6,59 +6,116 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from types import TracebackType
-from typing import Any, Self
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, SerializeAsAny
+from pydantic import BaseModel, ConfigDict, Field
 
-from z2mify.capabilities import Capability
+from z2mify.capabilities import AnyCapability, Capability
 from z2mify.device import Device, Group
 
 logger = logging.getLogger(__name__)
 
 
+class EventType(StrEnum):
+    VALUE_CHANGED = "value_changed"
+    AVAILABILITY_CHANGED = "availability_changed"
+    DEVICE_ADDED = "device_added"
+    DEVICE_REMOVED = "device_removed"
+    DEVICE_RENAMED = "device_renamed"
+    CONNECTION_LOST = "connection_lost"
+    CONNECTION_RESTORED = "connection_restored"
+
+
 class Event(BaseModel):
+    """What every event has: its `type` and when it happened."""
+
     model_config = ConfigDict(frozen=True)
 
+    type: EventType
     at: datetime
 
 
 class ValueChanged[T](Event):
     """A capability value changed (or was reported, with `include_unchanged`)."""
 
+    __match_args__ = ("device", "capability", "old", "new")
+
+    type: Literal[EventType.VALUE_CHANGED] = EventType.VALUE_CHANGED
     device: Device
-    capability: SerializeAsAny[Capability]
+    capability: AnyCapability
     old: T | None
     new: T | None
 
 
 class AvailabilityChanged(Event):
+    __match_args__ = ("device", "available")
+
+    type: Literal[EventType.AVAILABILITY_CHANGED] = EventType.AVAILABILITY_CHANGED
     device: Device
     available: bool | None
 
 
 class DeviceAdded(Event):
+    __match_args__ = ("device",)
+
+    type: Literal[EventType.DEVICE_ADDED] = EventType.DEVICE_ADDED
     device: Device
 
 
 class DeviceRemoved(Event):
+    __match_args__ = ("device",)
+
+    type: Literal[EventType.DEVICE_REMOVED] = EventType.DEVICE_REMOVED
     device: Device
 
 
 class DeviceRenamed(Event):
+    __match_args__ = ("device", "old_name")
+
+    type: Literal[EventType.DEVICE_RENAMED] = EventType.DEVICE_RENAMED
     device: Device
     old_name: str
 
 
 class ConnectionLost(Event):
-    pass
+    __match_args__ = ("at",)
+
+    type: Literal[EventType.CONNECTION_LOST] = EventType.CONNECTION_LOST
 
 
 class ConnectionRestored(Event):
-    pass
+    __match_args__ = ("at",)
+
+    type: Literal[EventType.CONNECTION_RESTORED] = EventType.CONNECTION_RESTORED
 
 
-type Handler = Callable[[Event], Awaitable[None] | None]
+type AnyEvent = Annotated[
+    # The bare class, not ValueChanged[Any]: events are created unparametrised
+    # and pydantic treats ValueChanged[Any] as a distinct subclass.
+    ValueChanged  # type: ignore[type-arg]
+    | AvailabilityChanged
+    | DeviceAdded
+    | DeviceRemoved
+    | DeviceRenamed
+    | ConnectionLost
+    | ConnectionRestored,
+    Field(discriminator="type"),
+]
+"""Any event, discriminated on its `type`.
+
+Streams yield `AnyEvent`, so `match` narrows each case for type checkers:
+
+```python
+match event:
+    case ValueChanged(device, Temperature(), old, new): ...
+    case AvailabilityChanged(device, available): ...
+    case ConnectionLost() | ConnectionRestored(): ...
+```
+"""
+
+type Handler = Callable[[AnyEvent], Awaitable[None] | None]
 type Kind = type[Capability] | type[Event]
 type GroupLookup = Callable[[str], Group | None]
 
@@ -111,24 +168,26 @@ class EventFilter:
             include_unchanged=include_unchanged,
         )
 
-    def matches(self, event: Event, groups: GroupLookup) -> bool:
+    def matches(self, event: AnyEvent, groups: GroupLookup) -> bool:
         if self.events and not isinstance(event, self.events):
             return False
-        if isinstance(event, ValueChanged):
-            if not self.include_unchanged and event.old == event.new:
+        match event:
+            case ValueChanged(capability=capability, old=old, new=new):
+                if not self.include_unchanged and old == new:
+                    return False
+                if self.capabilities and not isinstance(capability, self.capabilities):
+                    return False
+            case _ if self.capabilities:
                 return False
-            if self.capabilities and not isinstance(
-                event.capability, self.capabilities
-            ):
-                return False
-        elif self.capabilities:
-            return False
-        if self.device is None and self.room is None and self.group is None:
-            return True
-        device: Device | None = getattr(event, "device", None)
-        return device is not None and self._matches_device(device, groups)
+        match event:
+            case ConnectionLost() | ConnectionRestored():
+                return self.device is None and self.room is None and self.group is None
+            case _:
+                return self._matches_device(event.device, groups)
 
     def _matches_device(self, device: Device, groups: GroupLookup) -> bool:
+        if self.device is None and self.room is None and self.group is None:
+            return True
         if isinstance(self.device, Device) and device.ieee != self.device.ieee:
             return False
         if isinstance(self.device, str) and self.device not in (
@@ -153,7 +212,7 @@ class EventStream:
 
     def __init__(self, event_filter: EventFilter, maxsize: int) -> None:
         self.filter = event_filter
-        self._queue: deque[Event] = deque()
+        self._queue: deque[AnyEvent] = deque()
         self._maxsize = maxsize
         self._ready = asyncio.Event()
         self._closed = False
@@ -162,7 +221,7 @@ class EventStream:
     def __aiter__(self) -> Self:
         return self
 
-    async def __anext__(self) -> Event:
+    async def __anext__(self) -> AnyEvent:
         while not self._queue:
             if self._closed:
                 raise StopAsyncIteration
@@ -185,7 +244,7 @@ class EventStream:
         self._closed = True
         self._ready.set()
 
-    def put(self, event: Event) -> None:
+    def put(self, event: AnyEvent) -> None:
         if self._closed:
             return
         if len(self._queue) >= self._maxsize:
@@ -224,7 +283,7 @@ class EventBus:
 
         return unsubscribe
 
-    def publish(self, events: Iterable[Event]) -> None:
+    def publish(self, events: Iterable[AnyEvent]) -> None:
         for event in events:
             for stream in list(self._streams):
                 if stream.filter.matches(event, self._groups):
@@ -238,7 +297,7 @@ class EventBus:
             stream.close()
         self._handlers.clear()
 
-    def _call(self, handler: Handler, event: Event) -> None:
+    def _call(self, handler: Handler, event: AnyEvent) -> None:
         try:
             result = handler(event)
         except Exception:

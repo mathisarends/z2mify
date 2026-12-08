@@ -15,11 +15,11 @@ from z2mify.capabilities import Capability, build_capabilities, shared_controls
 from z2mify.device import Device, DeviceCollection, Group, GroupMember
 from z2mify.errors import DeviceNotFound
 from z2mify.events import (
+    AnyEvent,
     AvailabilityChanged,
     DeviceAdded,
     DeviceRemoved,
     DeviceRenamed,
-    Event,
     ValueChanged,
 )
 from z2mify.exposes import Expose, flatten
@@ -126,7 +126,7 @@ class Registry:
     def is_known(self, name: str) -> bool:
         return name in self._by_name
 
-    def apply_devices(self, payload: object, at: datetime) -> list[Event]:
+    def apply_devices(self, payload: object, at: datetime) -> list[AnyEvent]:
         entries = _ENTRIES.validate_python(payload)
         previous = self._devices
         devices: dict[str, Device] = {}
@@ -145,7 +145,7 @@ class Registry:
             else:
                 devices[ieee] = self._build_device(parsed, ieee)
 
-        events: list[Event] = []
+        events: list[AnyEvent] = []
         for ieee, device in devices.items():
             old = previous.get(ieee)
             if old is None:
@@ -164,7 +164,7 @@ class Registry:
         events.extend(self._replay_pending(at))
         return events
 
-    def apply_groups(self, payload: object, at: datetime) -> list[Event]:
+    def apply_groups(self, payload: object, at: datetime) -> list[AnyEvent]:
         entries = _ENTRIES.validate_python(payload)
         groups: dict[int, _BridgeGroup] = {}
         for entry in entries:
@@ -181,7 +181,7 @@ class Registry:
         self._rebuild_groups()
         return self._replay_pending(at)
 
-    def apply_state(self, name: str, payload: object, at: datetime) -> list[Event]:
+    def apply_state(self, name: str, payload: object, at: datetime) -> list[AnyEvent]:
         if not isinstance(payload, dict):
             raise ValueError(f"Expected a JSON object on {name!r}, got {payload!r}")
         entity = self._by_name.get(name)
@@ -202,7 +202,7 @@ class Registry:
 
     def apply_availability(
         self, name: str, payload: object, at: datetime
-    ) -> list[Event]:
+    ) -> list[AnyEvent]:
         available = parse_availability(payload)
         if available is None:
             raise ValueError(f"Unknown availability payload {payload!r}")
@@ -290,8 +290,8 @@ class Registry:
         elif len(self._pending_state) < _MAX_PENDING:
             self._pending_state[name] = (dict(payload), at)
 
-    def _replay_pending(self, at: datetime) -> list[Event]:
-        events: list[Event] = []
+    def _replay_pending(self, at: datetime) -> list[AnyEvent]:
+        events: list[AnyEvent] = []
         for name in [n for n in self._pending_availability if n in self._by_name]:
             available = self._pending_availability.pop(name)
             events.extend(

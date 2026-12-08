@@ -8,9 +8,17 @@ reads its value from the shared live state, so reads never touch the network.
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
-from typing import Any, ClassVar, Self
+from enum import StrEnum
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, JsonValue, PrivateAttr, computed_field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    PrivateAttr,
+    computed_field,
+)
 
 from z2mify.errors import CapabilityNotWritable
 from z2mify.exposes import (
@@ -31,18 +39,33 @@ _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 _ROUNDING_TOLERANCE = 2
 
 
+class CapabilityType(StrEnum):
+    """What a capability is; also its attribute name on `Device`."""
+
+    TEMPERATURE = "temperature"
+    HUMIDITY = "humidity"
+    PRESSURE = "pressure"
+    ILLUMINANCE = "illuminance"
+    BATTERY = "battery"
+    LINK_QUALITY = "link_quality"
+    OCCUPANCY = "occupancy"
+    CONTACT = "contact"
+    SWITCH = "switch"
+    LIGHT = "light"
+    POWER_METER = "power_meter"
+    RAW = "raw"
+
+
 class Capability(BaseModel):
     """Base class of every capability.
 
-    `name` is the snake_case attribute the capability is reachable under on a
-    device, suffixed with the endpoint for multi-endpoint devices
-    (`switch_l1`).
+    `type` is the snake_case attribute the capability is reachable under on a
+    device; `name` adds the endpoint for multi-endpoint devices (`switch_l1`).
     """
 
     model_config = ConfigDict(frozen=True)
 
-    attribute: ClassVar[str]
-    writable: ClassVar[bool] = False
+    type: CapabilityType
 
     endpoint: str | None = None
     access: int = Access.PUBLISHED
@@ -52,8 +75,8 @@ class Capability(BaseModel):
     @property
     def name(self) -> str:
         if self.endpoint is None:
-            return self.attribute
-        return f"{self.attribute}_{self.endpoint}"
+            return str(self.type)
+        return f"{self.type}_{self.endpoint}"
 
     @property
     def keys(self) -> tuple[str, ...]:
@@ -106,19 +129,19 @@ class NumericSensor(Capability):
 
 
 class Temperature(NumericSensor):
-    attribute = "temperature"
+    type: Literal[CapabilityType.TEMPERATURE] = CapabilityType.TEMPERATURE
 
 
 class Humidity(NumericSensor):
-    attribute = "humidity"
+    type: Literal[CapabilityType.HUMIDITY] = CapabilityType.HUMIDITY
 
 
 class Pressure(NumericSensor):
-    attribute = "pressure"
+    type: Literal[CapabilityType.PRESSURE] = CapabilityType.PRESSURE
 
 
 class Illuminance(NumericSensor):
-    attribute = "illuminance"
+    type: Literal[CapabilityType.ILLUMINANCE] = CapabilityType.ILLUMINANCE
 
 
 class _IntegerSensor(NumericSensor):
@@ -132,11 +155,11 @@ class _IntegerSensor(NumericSensor):
 
 
 class Battery(_IntegerSensor):
-    attribute = "battery"
+    type: Literal[CapabilityType.BATTERY] = CapabilityType.BATTERY
 
 
 class LinkQuality(_IntegerSensor):
-    attribute = "link_quality"
+    type: Literal[CapabilityType.LINK_QUALITY] = CapabilityType.LINK_QUALITY
 
 
 class BinarySensor(Capability):
@@ -160,13 +183,13 @@ class BinarySensor(Capability):
 
 
 class Occupancy(BinarySensor):
-    attribute = "occupancy"
+    type: Literal[CapabilityType.OCCUPANCY] = CapabilityType.OCCUPANCY
 
 
 class Contact(BinarySensor):
     """`True` means closed, following Zigbee2MQTT."""
 
-    attribute = "contact"
+    type: Literal[CapabilityType.CONTACT] = CapabilityType.CONTACT
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -178,8 +201,7 @@ class Contact(BinarySensor):
 
 
 class Switch(Capability):
-    attribute = "switch"
-    writable = True
+    type: Literal[CapabilityType.SWITCH] = CapabilityType.SWITCH
 
     key: str
     value_on: JsonValue = "ON"
@@ -240,8 +262,7 @@ class Light(Capability):
     steps (usually `(0, 254)`) and `color_temp_range` in mireds.
     """
 
-    attribute = "light"
-    writable = True
+    type: Literal[CapabilityType.LIGHT] = CapabilityType.LIGHT
 
     state_key: str
     value_on: JsonValue = "ON"
@@ -396,7 +417,7 @@ class PowerReading(BaseModel):
 
 
 class PowerMeter(Capability):
-    attribute = "power_meter"
+    type: Literal[CapabilityType.POWER_METER] = CapabilityType.POWER_METER
 
     power_key: str | None = None
     energy_key: str | None = None
@@ -438,10 +459,10 @@ class PowerMeter(Capability):
 class RawFeature(Capability):
     """An expose z2mify has no typed capability for, preserved as-is."""
 
-    attribute = "raw"
+    type: Literal[CapabilityType.RAW] = CapabilityType.RAW
 
     feature: str
-    type: str
+    expose_type: str
     key: str | None = None
     unit: str | None = None
 
@@ -458,6 +479,24 @@ class RawFeature(Capability):
     def value(self) -> JsonValue:
         value: JsonValue = self._raw(self.key)
         return value
+
+
+type AnyCapability = Annotated[
+    Temperature
+    | Humidity
+    | Pressure
+    | Illuminance
+    | Battery
+    | LinkQuality
+    | Occupancy
+    | Contact
+    | Switch
+    | Light
+    | PowerMeter
+    | RawFeature,
+    Field(discriminator="type"),
+]
+"""Any concrete capability, discriminated on its `type`."""
 
 
 def build_capabilities(
@@ -520,14 +559,18 @@ def _shared_light(lights: Sequence[Light]) -> Light:
     )
 
 
-_NUMERIC_SENSORS: Mapping[str, type[NumericSensor]] = {
+type _NumericSensors = (
+    Temperature | Humidity | Pressure | Illuminance | Battery | LinkQuality
+)
+
+_NUMERIC_SENSORS: Mapping[str, type[_NumericSensors]] = {
     "temperature": Temperature,
     "humidity": Humidity,
     "pressure": Pressure,
     "battery": Battery,
     "linkquality": LinkQuality,
 }
-_BINARY_SENSORS: Mapping[str, type[BinarySensor]] = {
+_BINARY_SENSORS: Mapping[str, type[Occupancy | Contact]] = {
     "occupancy": Occupancy,
     "contact": Contact,
 }
@@ -653,9 +696,9 @@ class _Builder:
         self.raw.extend(_raw_feature(e) for e in keyed(expose))
 
 
-def _numeric[N: NumericSensor](
-    kind: type[N], expose: NumericExpose, endpoint: str | None
-) -> N:
+def _numeric(
+    kind: type[_NumericSensors], expose: NumericExpose, endpoint: str | None
+) -> _NumericSensors:
     assert expose.key is not None
     return kind(
         key=expose.key,
@@ -670,7 +713,7 @@ def _numeric[N: NumericSensor](
 def _raw_feature(expose: Expose) -> RawFeature:
     return RawFeature(
         feature=expose.name or expose.key or expose.type,
-        type=expose.type,
+        expose_type=expose.type,
         key=expose.key,
         endpoint=expose.endpoint,
         access=expose.access,

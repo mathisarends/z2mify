@@ -12,6 +12,7 @@ from pydantic import JsonValue
 from z2mify.device import Device, DeviceCollection, Group
 from z2mify.errors import ConnectionFailed, NotReady, Z2MError
 from z2mify.events import (
+    AnyEvent,
     ConnectionLost,
     ConnectionRestored,
     Event,
@@ -307,7 +308,7 @@ class Z2M(Commander):
             # Payloads must never take the client down.
             logger.exception("Failed to handle a message on %s", message.topic)
 
-    def _route(self, relative: str, payload: bytes) -> list[Event]:
+    def _route(self, relative: str, payload: bytes) -> list[AnyEvent]:
         registry, at = self._registry, _now()
         if relative == "bridge/devices":
             return registry.apply_devices(json.loads(payload), at)
@@ -328,7 +329,7 @@ class Z2M(Commander):
             return []
         return registry.apply_state(relative, json.loads(payload), at)
 
-    def _publish(self, events: list[Event]) -> None:
+    def _publish(self, events: list[AnyEvent]) -> None:
         if events:
             self._bus.publish(events)
 
