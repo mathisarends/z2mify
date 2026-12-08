@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
 ### Added
 
 - `Decoder`, the synchronous, I/O-free core of `Z2M`. `feed(topic, payload,
@@ -117,6 +119,7 @@ All notable changes to this project are documented here. The format follows
 - Confirmed commands require fresh reports of the expected properties,
   including the requested light color.
 
-[Unreleased]: https://github.com/mathisarends/z2mify/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/mathisarends/z2mify/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mathisarends/z2mify/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mathisarends/z2mify/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mathisarends/z2mify/releases/tag/v0.1.0
