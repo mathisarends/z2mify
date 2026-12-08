@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `z2mify.transport` is documented as public API: `Transport`, `Session`,
+  `Message`, `BrokerAddress` and `MqttTransport` for `Z2M(transport=...)`.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added

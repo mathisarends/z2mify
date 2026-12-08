@@ -67,6 +67,7 @@ Without a context manager, use `await z2m.connect()` and `await z2m.close()`.
 | `rooms` | naming convention | See [Rooms](#rooms) |
 | `command_timeout` | 5 s | How long `confirm=True` waits |
 | `clock` | current UTC time | Stamps events and state, e.g. a virtual clock |
+| `transport` | MQTT via aiomqtt | Replaces the broker connection, see below |
 
 Lost connections are retried with exponential backoff (1 s up to 30 s). After a
 reconnect the registry and state refresh from retained messages, and the event
@@ -77,6 +78,23 @@ the broker stays up; then no reports arrive, but cached values and device
 availability keep their last state. `z2m.bridge_online` follows Zigbee2MQTT's
 retained `bridge/state` (`None` until it is known), and `BridgeStateChanged`
 reports every change.
+
+`transport` replaces the broker connection; `url`, `username` and `password`
+are then ignored. Its types live in `z2mify.transport`, which is public API: a
+`Transport` opens a `Session`, which subscribes, publishes and yields
+`Message`s. `MqttTransport` is the default that `url` builds; construct it
+yourself to keep one configured connection:
+
+```python
+from z2mify.transport import BrokerAddress, MqttTransport
+
+transport = MqttTransport(BrokerAddress.parse("mqtts://homeserver"), client_id="hub")
+async with Z2M(transport=transport) as z2m:
+    ...
+```
+
+`FakeZ2M` from `z2mify.testing` is a `Transport` too, so code that takes a
+`Transport` runs against the in-memory broker in tests.
 
 ## Devices and capabilities
 
