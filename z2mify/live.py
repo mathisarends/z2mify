@@ -9,6 +9,7 @@ sends commands to the current name.
 import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -17,6 +18,13 @@ from pydantic import JsonValue
 from z2mify.errors import CommandTimeout, Z2MError
 
 type Expectation = Callable[[Any], bool]
+
+
+@dataclass(eq=False)
+class _Confirmation:
+    expect: Mapping[str, Expectation]
+    future: asyncio.Future[None]
+    reported: set[str] = field(default_factory=set)
 
 
 class Commander(ABC):
@@ -40,7 +48,10 @@ class LiveEntity:
         self.updated_at: dict[str, datetime] = {}
         self.available: bool | None = None
         self.last_seen: datetime | None = None
-        self._waiters: list[tuple[Mapping[str, Expectation], asyncio.Future[None]]] = []
+        self._waiters: list[_Confirmation] = []
+
+    def detach(self) -> None:
+        self.commander = None
 
     def merge(self, payload: Mapping[str, Any], received_at: datetime) -> None:
         """Merge a (possibly partial) state report into the cache."""
@@ -51,7 +62,7 @@ class LiveEntity:
             self.updated_at[key] = at
         if self.last_seen is None or at >= self.last_seen:
             self.last_seen = at
-        self._resolve_waiters()
+        self._resolve_waiters(payload)
 
     async def send(
         self,
@@ -65,7 +76,9 @@ class LiveEntity:
             await commander.publish_command(self.name, "set", payload)
             return
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        waiter = (expect if expect is not None else _expect_equal(payload), future)
+        waiter = _Confirmation(
+            expect if expect is not None else _expect_equal(payload), future
+        )
         self._waiters.append(waiter)
         try:
             await commander.publish_command(self.name, "set", payload)
@@ -91,15 +104,17 @@ class LiveEntity:
             raise Z2MError(f"{self.name!r} is not attached to a connected client")
         return self.commander
 
-    def _resolve_waiters(self) -> None:
-        for expect, future in list(self._waiters):
-            if future.done():
+    def _resolve_waiters(self, payload: Mapping[str, Any]) -> None:
+        for waiter in self._waiters:
+            if waiter.future.done():
                 continue
+            expect = waiter.expect
+            waiter.reported.update(expect.keys() & payload.keys())
             if all(
-                key in self.values and check(self.values[key])
+                key in waiter.reported and check(self.values[key])
                 for key, check in expect.items()
             ):
-                future.set_result(None)
+                waiter.future.set_result(None)
 
 
 def _expect_equal(payload: Mapping[str, JsonValue]) -> dict[str, Expectation]:

@@ -37,6 +37,7 @@ from z2mify.live import Expectation, LiveEntity
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 # Z2M reports brightness and mireds as the device rounds them.
 _ROUNDING_TOLERANCE = 2
+_XY_TOLERANCE = 0.0002
 
 
 class CapabilityType(StrEnum):
@@ -347,6 +348,7 @@ class Light(Capability):
         if color is not None:
             key, value = self._color_payload(color)
             payload[key] = value
+            expect[key] = _expect_color(color)
         _add_transition(payload, transition)
         await self._live.send(payload, expect=expect, confirm=confirm)
 
@@ -394,7 +396,7 @@ class Light(Capability):
         if self.color_key is None:
             raise ValueError(f"{self.name} has no adjustable colour")
         if isinstance(color, str):
-            if not _HEX_COLOR.match(color):
+            if not _HEX_COLOR.fullmatch(color):
                 raise ValueError(f"color must look like '#rrggbb', got {color!r}")
             return self.color_key, {"hex": color}
         x, y = color
@@ -768,6 +770,40 @@ def _near(wanted: int) -> Expectation:
     return lambda actual: (
         _is_number(actual) and abs(actual - wanted) <= _ROUNDING_TOLERANCE
     )
+
+
+def _expect_color(color: str | tuple[float, float]) -> Expectation:
+    x, y = _hex_to_xy(color) if isinstance(color, str) else color
+
+    def matches(actual: object) -> bool:
+        match actual:
+            case {"x": int() | float() as actual_x, "y": int() | float() as actual_y}:
+                return (
+                    _is_number(actual_x)
+                    and _is_number(actual_y)
+                    and abs(actual_x - x) <= _XY_TOLERANCE
+                    and abs(actual_y - y) <= _XY_TOLERANCE
+                )
+            case {"hex": str(reported)} if isinstance(color, str):
+                return reported.lower() == color.lower()
+            case _:
+                return False
+
+    return matches
+
+
+def _hex_to_xy(color: str) -> tuple[float, float]:
+    def linear(channel: int) -> float:
+        value = channel / 255
+        return ((value + 0.055) / 1.055) ** 2.4 if value > 0.04045 else value / 12.92
+
+    red, green, blue = map(linear, bytes.fromhex(color[1:]))
+    # Match Zigbee2MQTT's Wide RGB D65 conversion for hex commands.
+    x = 0.664511 * red + 0.154324 * green + 0.162028 * blue
+    y = 0.283881 * red + 0.668433 * green + 0.047685 * blue
+    z = 0.000088 * red + 0.072310 * green + 0.986039 * blue
+    total = x + y + z
+    return (x / total, y / total) if total else (0.0, 0.0)
 
 
 def _add_transition(payload: dict[str, JsonValue], transition: float | None) -> None:

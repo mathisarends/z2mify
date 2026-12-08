@@ -1,8 +1,16 @@
+import asyncio
+import json
 from typing import Any
 
 import pytest
 
-from z2mify import CapabilityNotWritable, CommandTimeout, ConnectionFailed, Switch
+from z2mify import (
+    CapabilityNotWritable,
+    CommandTimeout,
+    ConnectionFailed,
+    Switch,
+    Z2MError,
+)
 from z2mify.testing import FakeZ2M, numeric, switch
 
 PLUG = "arbeitszimmer/schreibtisch-steckdose"
@@ -49,6 +57,20 @@ async def test_unconfirmed_state_raises_command_timeout(fake: FakeZ2M) -> None:
             await z2m.device(PLUG).switch.on(confirm=True)
 
 
+async def test_switch_confirmation_requires_a_new_state_report(fake: FakeZ2M) -> None:
+    fake.respond_to_commands = False
+    async with fake.client() as z2m, asyncio.TaskGroup() as tasks:
+        await fake.report(PLUG, {"state": "ON"})
+        confirmation = tasks.create_task(z2m.device(PLUG).switch.on(confirm=True))
+        await fake.settle()
+        fake.publish(f"{fake.base_topic}/{PLUG}", b'{"power": 10}')
+        await fake.settle()
+        assert not confirmation.done()
+        await fake.report(PLUG, {"state": "ON"})
+        async with asyncio.timeout(1):
+            await confirmation
+
+
 async def test_addresses_switch_endpoints(fake: FakeZ2M) -> None:
     async with fake.client() as z2m:
         await z2m.device(WALL).switches["right"].on(confirm=True)
@@ -86,6 +108,24 @@ async def test_light_toggle_follows_the_current_state(fake: FakeZ2M) -> None:
         assert lamp.is_on is True
         await lamp.toggle(confirm=True)
         assert lamp.is_on is False
+
+
+@pytest.mark.parametrize("color", ["#ff0000", (0.7006, 0.2993)])
+async def test_light_confirmation_requires_the_matching_color(
+    fake: FakeZ2M, color: str | tuple[float, float]
+) -> None:
+    fake.respond_to_commands = False
+    async with fake.client() as z2m, asyncio.TaskGroup() as tasks:
+        lamp = z2m.device(LAMP).light
+        confirmation = tasks.create_task(lamp.turn_on(color=color, confirm=True))
+        await fake.settle()
+        await fake.report(LAMP, {"state": "ON"})
+        assert not confirmation.done()
+        await fake.report(LAMP, {"color": {"x": 0.3, "y": 0.4}})
+        assert not confirmation.done()
+        await fake.report(LAMP, {"color": {"x": 0.7006, "y": 0.2993}})
+        async with asyncio.timeout(1):
+            await confirmation
 
 
 @pytest.mark.parametrize(
@@ -197,3 +237,40 @@ async def test_detached_devices_cannot_send(fake: FakeZ2M) -> None:
 
     with pytest.raises(ConnectionFailed):
         await solo.switch.on()
+
+
+async def test_removed_device_cannot_control_its_replacement() -> None:
+    fake = FakeZ2M()
+    fake.add_device("outlet", ieee="0x0000000000000001", exposes=[switch()])
+    async with fake.client() as z2m:
+        old = z2m.device("outlet").switch
+        fake.remove_device("outlet")
+        replacement = fake.add_device(
+            "outlet", ieee="0x0000000000000002", exposes=[switch()]
+        )
+        await fake.report("outlet", {"state": "ON"})
+        with pytest.raises(Z2MError, match="not attached"):
+            await old.off()
+        assert z2m.device(ieee=replacement).switch.value is True
+    assert fake.commands == []
+
+
+async def test_removed_group_cannot_control_its_replacement() -> None:
+    fake = FakeZ2M()
+    fake.add_device("outlet", ieee="0x0000000000000001", exposes=[switch()])
+    fake.add_group("outlets", ["outlet"], group_id=1)
+    async with fake.client() as z2m:
+        old = z2m.group("outlets").switch
+        groups_topic = f"{fake.base_topic}/bridge/groups"
+        fake.publish(groups_topic, b"[]", retain=True)
+        replacement = {
+            "id": 2,
+            "friendly_name": "outlets",
+            "members": [{"ieee_address": "0x0000000000000001", "endpoint": 1}],
+        }
+        fake.publish(groups_topic, json.dumps([replacement]).encode(), retain=True)
+        await fake.settle()
+        with pytest.raises(Z2MError, match="not attached"):
+            await old.off()
+        assert z2m.group("outlets").id == 2
+    assert fake.commands == []
