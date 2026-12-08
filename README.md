@@ -148,6 +148,11 @@ unsubscribe = z2m.on(Contact, handler)  # sync or async handler
 | `DeviceAdded` / `DeviceRemoved` / `DeviceRenamed` | the registry changes |
 | `ConnectionLost` / `ConnectionRestored` | the broker connection drops or returns |
 
+`ValueChanged` and `AvailabilityChanged` carry `retained`. It is `True` when
+the broker replayed a retained message, as it does on every (re)connect, so the
+value may be hours old: a retained `occupancy: true` does not mean someone
+just moved. The state cache takes retained values like any other.
+
 Device events carry `device_state`, the device's state right after the event,
 so a queued event still shows the values it was emitted with. `event.device`
 is the live device: it reads the current state and sends commands.
@@ -241,8 +246,8 @@ can be tested in milliseconds.
 from z2mify import Decoder
 
 decoder = Decoder()  # base_topic= and rooms= as on Z2M
-for topic, payload, at in recording:  # payload is the raw MQTT bytes
-    for event in decoder.feed(topic, payload, at=at):
+for topic, payload, retained, at in recording:  # payload is the raw MQTT bytes
+    for event in decoder.feed(topic, payload, at=at, retained=retained):
         handle(event)
 
 decoder.device("office/climate").temperature.value

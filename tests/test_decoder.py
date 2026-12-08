@@ -6,6 +6,8 @@ import pytest
 
 from tests.conftest import AT
 from z2mify import (
+    AnyEvent,
+    AvailabilityChanged,
     Decoder,
     DeviceAdded,
     Temperature,
@@ -14,6 +16,7 @@ from z2mify import (
 )
 
 KLIMA = "arbeitszimmer/klima"
+MOTION = "arbeitszimmer/bewegung"
 PLUG = "arbeitszimmer/schreibtisch-steckdose"
 
 
@@ -31,6 +34,14 @@ def recording(
         (f"zigbee2mqtt/{KLIMA}", b'{"temperature": 21.5}'),
         (f"zigbee2mqtt/{KLIMA}/availability", b'{"state": "online"}'),
         (f"zigbee2mqtt/{KLIMA}", b'{"temperature": 22.0, "humidity": 40}'),
+    ]
+
+
+def _retained(events: list[AnyEvent]) -> list[tuple[str, bool]]:
+    return [
+        (e.device.name, e.retained)
+        for e in events
+        if isinstance(e, ValueChanged | AvailabilityChanged)
     ]
 
 
@@ -86,6 +97,39 @@ def test_buffers_state_that_arrives_before_the_registry(
         for e in events
         if isinstance(e, ValueChanged) and isinstance(e.capability, Temperature)
     ] == [(KLIMA, 19.0, AT)]
+
+
+def test_marks_events_from_retained_messages(
+    bridge_devices: list[dict[str, Any]],
+) -> None:
+    decoder = Decoder()
+    decoder.feed("zigbee2mqtt/bridge/devices", _encode(bridge_devices), at=AT)
+
+    replayed = decoder.feed(
+        f"zigbee2mqtt/{KLIMA}", b'{"temperature": 19.0}', at=AT, retained=True
+    )
+    availability = decoder.feed(
+        f"zigbee2mqtt/{KLIMA}/availability", b"online", at=AT, retained=True
+    )
+    live = decoder.feed(f"zigbee2mqtt/{KLIMA}", b'{"temperature": 20.0}', at=AT)
+
+    assert _retained(replayed) == [(KLIMA, True)]
+    assert _retained(availability) == [(KLIMA, True)]
+    assert _retained(live) == [(KLIMA, False)]
+    assert decoder.device(KLIMA).temperature.value == 20.0
+
+
+def test_buffered_state_is_retained_until_a_live_message_arrives(
+    bridge_devices: list[dict[str, Any]],
+) -> None:
+    decoder = Decoder()
+    decoder.feed(f"zigbee2mqtt/{KLIMA}", b'{"temperature": 19.0}', at=AT, retained=True)
+    decoder.feed(f"zigbee2mqtt/{MOTION}", b'{"occupancy": true}', at=AT, retained=True)
+    decoder.feed(f"zigbee2mqtt/{MOTION}", b'{"occupancy": false}', at=AT)
+
+    events = decoder.feed("zigbee2mqtt/bridge/devices", _encode(bridge_devices), at=AT)
+
+    assert sorted(_retained(events)) == [(MOTION, False), (KLIMA, True)]
 
 
 @pytest.mark.parametrize(

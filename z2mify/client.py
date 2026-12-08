@@ -298,7 +298,10 @@ class Z2M(Commander):
             self._sync_seen = True
         else:
             events = self._decoder.feed(
-                message.topic, message.payload, at=self._clock()
+                message.topic,
+                message.payload,
+                at=self._clock(),
+                retained=message.retain,
             )
             self._publish(events)
         decoder = self._decoder

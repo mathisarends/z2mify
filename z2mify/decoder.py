@@ -83,9 +83,12 @@ class Decoder:
         """Wait for the next `bridge/devices` and `bridge/groups` again."""
         self._registry.reset_readiness()
 
-    def feed(self, topic: str, payload: bytes, *, at: datetime) -> list[AnyEvent]:
+    def feed(
+        self, topic: str, payload: bytes, *, at: datetime, retained: bool = False
+    ) -> list[AnyEvent]:
         """Apply one MQTT message and return the events it caused, stamped `at`.
 
+        `retained` is the message's MQTT retain flag; the events carry it.
         Topics outside `base_topic`, empty payloads (a cleared retained
         message) and the client's own `/set` and `/get` give no events.
         Malformed payloads are logged and skipped.
@@ -94,7 +97,7 @@ class Decoder:
         if relative == topic or not payload:
             return []
         try:
-            return self._route(relative, payload, at)
+            return self._route(relative, payload, at, retained=retained)
         except ValueError as error:
             logger.warning("Skipping malformed payload on %s: %s", topic, error)
         except Exception:
@@ -104,7 +107,7 @@ class Decoder:
 
     # One flat branch per kind of Zigbee2MQTT topic, checked in priority order.
     def _route(  # noqa: PLR0911
-        self, relative: str, payload: bytes, at: datetime
+        self, relative: str, payload: bytes, at: datetime, *, retained: bool
     ) -> list[AnyEvent]:
         registry = self._registry
         if relative == "bridge/devices":
@@ -114,16 +117,22 @@ class Decoder:
         if relative.startswith("bridge/"):
             return []
         if registry.is_known(relative):
-            return registry.apply_state(relative, json.loads(payload), at)
+            return registry.apply_state(
+                relative, json.loads(payload), at, retained=retained
+            )
         if relative.endswith(_AVAILABILITY_SUFFIX):
             name = relative.removesuffix(_AVAILABILITY_SUFFIX)
-            return registry.apply_availability(name, _availability(payload), at)
+            return registry.apply_availability(
+                name, _availability(payload), at, retained=retained
+            )
         if any(
             relative.endswith(f"/{command}") or f"/{command}/" in relative
             for command in _COMMANDS
         ):
             return []
-        return registry.apply_state(relative, json.loads(payload), at)
+        return registry.apply_state(
+            relative, json.loads(payload), at, retained=retained
+        )
 
 
 def _availability(payload: bytes) -> Any:

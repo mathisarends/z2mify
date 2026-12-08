@@ -102,6 +102,8 @@ class ValueChanged[T](_DeviceEvent):
     capability: AnyCapability
     old: T | None
     new: T | None
+    retained: bool = False
+    """From a retained message the broker replayed on (re)connect: possibly old."""
 
     @field_validator("old", "new", mode="before")
     @classmethod
@@ -120,6 +122,8 @@ class AvailabilityChanged(_DeviceEvent):
 
     type: Literal[EventType.AVAILABILITY_CHANGED] = EventType.AVAILABILITY_CHANGED
     available: bool | None
+    retained: bool = False
+    """From a retained message the broker replayed on (re)connect."""
 
 
 class DeviceAdded(_DeviceEvent):
