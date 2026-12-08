@@ -1,0 +1,719 @@
+"""Typed capabilities, built from what a device exposes.
+
+A device is the sum of its capabilities: an Aqara climate sensor is
+`Temperature + Humidity + Pressure + Battery + LinkQuality`. Every capability
+reads its value from the shared live state, so reads never touch the network.
+"""
+
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import datetime
+from typing import Any, ClassVar, Self
+
+from pydantic import BaseModel, ConfigDict, JsonValue, PrivateAttr, computed_field
+
+from z2mify.errors import CapabilityNotWritable
+from z2mify.exposes import Access, Expose
+from z2mify.live import Expectation, LiveEntity
+
+_HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+# Z2M reports brightness and mireds as the device rounds them.
+_ROUNDING_TOLERANCE = 2
+
+
+class Capability(BaseModel):
+    """Base class of every capability.
+
+    `name` is the snake_case attribute the capability is reachable under on a
+    device, suffixed with the endpoint for multi-endpoint devices
+    (`switch_l1`).
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    attribute: ClassVar[str]
+    writable: ClassVar[bool] = False
+
+    endpoint: str | None = None
+    access: int = Access.PUBLISHED
+
+    _live: LiveEntity = PrivateAttr(default_factory=lambda: LiveEntity(""))
+
+    @property
+    def name(self) -> str:
+        if self.endpoint is None:
+            return self.attribute
+        return f"{self.attribute}_{self.endpoint}"
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        """The state payload keys this capability reads."""
+        raise NotImplementedError
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def value(self) -> Any:
+        raise NotImplementedError
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def updated_at(self) -> datetime | None:
+        stamps = [
+            self._live.updated_at[k] for k in self.keys if k in self._live.updated_at
+        ]
+        return max(stamps, default=None)
+
+    def bound(self, live: LiveEntity) -> Self:
+        self._live = live
+        return self
+
+    def _raw(self, key: str | None) -> Any:
+        return None if key is None else self._live.values.get(key)
+
+    def _require_writable(self, key: str | None, access: int) -> str:
+        if key is None or not access & Access.SETTABLE:
+            raise CapabilityNotWritable(f"{self.name} is read-only")
+        return key
+
+
+class NumericSensor(Capability):
+    key: str
+    unit: str | None = None
+    value_min: float | None = None
+    value_max: float | None = None
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        return (self.key,)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def value(self) -> float | None:
+        raw = self._raw(self.key)
+        if isinstance(raw, bool) or not isinstance(raw, int | float):
+            return None
+        return float(raw)
+
+
+class Temperature(NumericSensor):
+    attribute = "temperature"
+
+
+class Humidity(NumericSensor):
+    attribute = "humidity"
+
+
+class Pressure(NumericSensor):
+    attribute = "pressure"
+
+
+class Illuminance(NumericSensor):
+    attribute = "illuminance"
+
+
+class _IntegerSensor(NumericSensor):
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def value(self) -> int | None:
+        raw = self._raw(self.key)
+        if isinstance(raw, bool) or not isinstance(raw, int | float):
+            return None
+        return round(raw)
+
+
+class Battery(_IntegerSensor):
+    attribute = "battery"
+
+
+class LinkQuality(_IntegerSensor):
+    attribute = "link_quality"
+
+
+class BinarySensor(Capability):
+    key: str
+    value_on: JsonValue = True
+    value_off: JsonValue = False
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        return (self.key,)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def value(self) -> bool | None:
+        raw = self._raw(self.key)
+        if raw == self.value_on:
+            return True
+        if raw == self.value_off:
+            return False
+        return None
+
+
+class Occupancy(BinarySensor):
+    attribute = "occupancy"
+
+
+class Contact(BinarySensor):
+    """`True` means closed, following Zigbee2MQTT."""
+
+    attribute = "contact"
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def value(self) -> bool | None:
+        # Zigbee2MQTT declares `contact` with value_on=false ("on" is the
+        # open/alarm state), so the raw boolean already means "closed".
+        raw = self._raw(self.key)
+        return raw if isinstance(raw, bool) else None
+
+
+class Switch(Capability):
+    attribute = "switch"
+    writable = True
+
+    key: str
+    value_on: JsonValue = "ON"
+    value_off: JsonValue = "OFF"
+    value_toggle: JsonValue = None
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        return (self.key,)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def value(self) -> bool | None:
+        return _is_on(self._raw(self.key), self.value_on, self.value_off)
+
+    @property
+    def is_on(self) -> bool | None:
+        return self.value
+
+    async def on(self, *, confirm: bool = False) -> None:
+        await self._send(self.value_on, confirm=confirm)
+
+    async def off(self, *, confirm: bool = False) -> None:
+        await self._send(self.value_off, confirm=confirm)
+
+    async def toggle(self, *, confirm: bool = False) -> None:
+        if self.value_toggle is not None and not confirm:
+            await self._send(self.value_toggle, confirm=False)
+            return
+        await self._send(
+            self.value_off if self.is_on else self.value_on, confirm=confirm
+        )
+
+    async def _send(self, wanted: JsonValue, *, confirm: bool) -> None:
+        key = self._require_writable(self.key, self.access)
+        await self._live.send(
+            {key: wanted}, expect={key: _equals(wanted)}, confirm=confirm
+        )
+
+
+class LightState(BaseModel):
+    """A light's state in friendly units."""
+
+    model_config = ConfigDict(frozen=True)
+
+    is_on: bool | None
+    brightness: float | None
+    """0.0-1.0"""
+    color_temp: int | None
+    """Kelvin"""
+    color: dict[str, JsonValue] | None
+
+
+class Light(Capability):
+    """A light. Brightness is 0.0-1.0 and colour temperature is in Kelvin.
+
+    Ranges are kept in Zigbee2MQTT's units: `brightness_range` in device
+    steps (usually `(0, 254)`) and `color_temp_range` in mireds.
+    """
+
+    attribute = "light"
+    writable = True
+
+    state_key: str
+    value_on: JsonValue = "ON"
+    value_off: JsonValue = "OFF"
+    brightness_key: str | None = None
+    brightness_range: tuple[int, int] | None = None
+    color_temp_key: str | None = None
+    color_temp_range: tuple[int, int] | None = None
+    color_key: str | None = None
+    color_modes: tuple[str, ...] = ()
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        keys = (
+            self.state_key,
+            self.brightness_key,
+            self.color_temp_key,
+            self.color_key,
+        )
+        return tuple(k for k in keys if k is not None)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def value(self) -> LightState:
+        color = self._raw(self.color_key)
+        return LightState(
+            is_on=self.is_on,
+            brightness=self.brightness,
+            color_temp=self.color_temp,
+            color=color if isinstance(color, dict) else None,
+        )
+
+    @property
+    def is_on(self) -> bool | None:
+        return _is_on(self._raw(self.state_key), self.value_on, self.value_off)
+
+    @property
+    def brightness(self) -> float | None:
+        raw = self._raw(self.brightness_key)
+        if not _is_number(raw) or self.brightness_range is None:
+            return None
+        low, high = self.brightness_range
+        return round((raw - low) / (high - low), 4) if high > low else None
+
+    @property
+    def color_temp(self) -> int | None:
+        raw = self._raw(self.color_temp_key)
+        return round(1_000_000 / raw) if _is_number(raw) and raw > 0 else None
+
+    @property
+    def kelvin_range(self) -> tuple[int, int] | None:
+        if self.color_temp_range is None:
+            return None
+        low, high = self.color_temp_range
+        return round(1_000_000 / high), round(1_000_000 / max(low, 1))
+
+    async def turn_on(
+        self,
+        *,
+        brightness: float | None = None,
+        color_temp: int | None = None,
+        color: str | tuple[float, float] | None = None,
+        transition: float | None = None,
+        confirm: bool = False,
+    ) -> None:
+        """Turn the light on.
+
+        `brightness` is 0.0-1.0, `color_temp` is Kelvin, `color` is `"#rrggbb"`
+        or a CIE `(x, y)` pair and `transition` is in seconds.
+        """
+        state_key = self._require_writable(self.state_key, self.access)
+        payload: dict[str, JsonValue] = {state_key: self.value_on}
+        expect: dict[str, Expectation] = {state_key: _equals(self.value_on)}
+        if brightness is not None:
+            key, raw = self._brightness_payload(brightness)
+            payload[key] = raw
+            expect[key] = _near(raw)
+        if color_temp is not None:
+            key, mired = self._color_temp_payload(color_temp)
+            payload[key] = mired
+            expect[key] = _near(mired)
+        if color is not None:
+            key, value = self._color_payload(color)
+            payload[key] = value
+        _add_transition(payload, transition)
+        await self._live.send(payload, expect=expect, confirm=confirm)
+
+    async def turn_off(
+        self, *, transition: float | None = None, confirm: bool = False
+    ) -> None:
+        state_key = self._require_writable(self.state_key, self.access)
+        payload: dict[str, JsonValue] = {state_key: self.value_off}
+        _add_transition(payload, transition)
+        await self._live.send(
+            payload, expect={state_key: _equals(self.value_off)}, confirm=confirm
+        )
+
+    async def toggle(
+        self, *, transition: float | None = None, confirm: bool = False
+    ) -> None:
+        if self.is_on:
+            await self.turn_off(transition=transition, confirm=confirm)
+        else:
+            await self.turn_on(transition=transition, confirm=confirm)
+
+    def _brightness_payload(self, brightness: float) -> tuple[str, int]:
+        if self.brightness_key is None or self.brightness_range is None:
+            raise ValueError(f"{self.name} has no adjustable brightness")
+        if not 0.0 <= brightness <= 1.0:
+            raise ValueError(f"brightness must be within [0.0, 1.0], got {brightness}")
+        low, high = self.brightness_range
+        return self.brightness_key, round(low + brightness * (high - low))
+
+    def _color_temp_payload(self, kelvin: int) -> tuple[str, int]:
+        if self.color_temp_key is None:
+            raise ValueError(f"{self.name} has no adjustable colour temperature")
+        if kelvin <= 0:
+            raise ValueError(f"color_temp must be positive Kelvin, got {kelvin}")
+        mired = round(1_000_000 / kelvin)
+        if self.color_temp_range is not None:
+            low, high = self.color_temp_range
+            if not low <= mired <= high:
+                raise ValueError(
+                    f"color_temp must be within {self.kelvin_range} K, got {kelvin} K"
+                )
+        return self.color_temp_key, mired
+
+    def _color_payload(self, color: str | tuple[float, float]) -> tuple[str, JsonValue]:
+        if self.color_key is None:
+            raise ValueError(f"{self.name} has no adjustable colour")
+        if isinstance(color, str):
+            if not _HEX_COLOR.match(color):
+                raise ValueError(f"color must look like '#rrggbb', got {color!r}")
+            return self.color_key, {"hex": color}
+        x, y = color
+        if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
+            raise ValueError(f"CIE x/y must be within [0.0, 1.0], got {color}")
+        return self.color_key, {"x": x, "y": y}
+
+
+class PowerReading(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    power: float | None
+    """W"""
+    energy: float | None
+    """kWh"""
+    voltage: float | None
+    """V"""
+    current: float | None
+    """A"""
+
+
+class PowerMeter(Capability):
+    attribute = "power_meter"
+
+    power_key: str | None = None
+    energy_key: str | None = None
+    voltage_key: str | None = None
+    current_key: str | None = None
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        keys = (self.power_key, self.energy_key, self.voltage_key, self.current_key)
+        return tuple(k for k in keys if k is not None)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def value(self) -> PowerReading:
+        return PowerReading(
+            power=self.power,
+            energy=self.energy,
+            voltage=self.voltage,
+            current=self.current,
+        )
+
+    @property
+    def power(self) -> float | None:
+        return _float(self._raw(self.power_key))
+
+    @property
+    def energy(self) -> float | None:
+        return _float(self._raw(self.energy_key))
+
+    @property
+    def voltage(self) -> float | None:
+        return _float(self._raw(self.voltage_key))
+
+    @property
+    def current(self) -> float | None:
+        return _float(self._raw(self.current_key))
+
+
+class RawFeature(Capability):
+    """An expose z2mify has no typed capability for, preserved as-is."""
+
+    attribute = "raw"
+
+    feature: str
+    type: str
+    key: str | None = None
+    unit: str | None = None
+
+    @property
+    def name(self) -> str:
+        return self.key or self.feature
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        return () if self.key is None else (self.key,)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def value(self) -> JsonValue:
+        value: JsonValue = self._raw(self.key)
+        return value
+
+
+def build_capabilities(
+    exposes: Iterable[Expose],
+) -> tuple[list[Capability], list[RawFeature]]:
+    """Map a device's exposes to typed capabilities and raw features."""
+    builder = _Builder()
+    for expose in exposes:
+        builder.add(expose)
+    return builder.finish()
+
+
+def shared_controls(members: Sequence[Sequence[Capability]]) -> list[Capability]:
+    """Controls every group member supports, addressed with plain group keys."""
+    if not members:
+        return []
+    shared: list[Capability] = []
+    switches = [find_default(caps, Switch) for caps in members]
+    if all(s is not None and s.access & Access.SETTABLE for s in switches):
+        shared.append(Switch(key="state", access=Access.PUBLISHED | Access.SETTABLE))
+    lights = [find_default(caps, Light) for caps in members]
+    present = [light for light in lights if light is not None]
+    if len(present) == len(lights):
+        shared.append(_shared_light(present))
+    return shared
+
+
+def find_default[C: Capability](
+    capabilities: Iterable[Capability], kind: type[C]
+) -> C | None:
+    """The endpoint-less instance of `kind`, or the only one there is."""
+    found = [c for c in capabilities if isinstance(c, kind)]
+    for capability in found:
+        if capability.endpoint is None:
+            return capability
+    return found[0] if len(found) == 1 else None
+
+
+def _shared_light(lights: Sequence[Light]) -> Light:
+    def common_range(ranges: list[tuple[int, int] | None]) -> tuple[int, int] | None:
+        if any(r is None for r in ranges):
+            return None
+        bounds = [r for r in ranges if r is not None]
+        return max(r[0] for r in bounds), min(r[1] for r in bounds)
+
+    brightness = common_range([light.brightness_range for light in lights])
+    color_temp = common_range([light.color_temp_range for light in lights])
+    modes = set(lights[0].color_modes).intersection(
+        *(light.color_modes for light in lights)
+    )
+    return Light(
+        state_key="state",
+        access=Access.PUBLISHED | Access.SETTABLE,
+        brightness_key="brightness" if brightness else None,
+        brightness_range=brightness,
+        color_temp_key="color_temp" if color_temp else None,
+        color_temp_range=color_temp,
+        color_key="color" if modes else None,
+        color_modes=tuple(sorted(modes)),
+    )
+
+
+_NUMERIC_SENSORS: Mapping[str, type[NumericSensor]] = {
+    "temperature": Temperature,
+    "humidity": Humidity,
+    "pressure": Pressure,
+    "battery": Battery,
+    "linkquality": LinkQuality,
+}
+_BINARY_SENSORS: Mapping[str, type[BinarySensor]] = {
+    "occupancy": Occupancy,
+    "contact": Contact,
+}
+_POWER_FEATURES = ("power", "energy", "voltage", "current")
+
+
+class _Builder:
+    def __init__(self) -> None:
+        self.capabilities: list[Capability] = []
+        self.raw: list[RawFeature] = []
+        self.illuminance: dict[str | None, dict[str, Expose]] = {}
+        self.power: dict[str | None, dict[str, Expose]] = {}
+
+    def add(self, expose: Expose) -> None:
+        match expose.type:
+            case "light":
+                self._add_light(expose)
+            case "switch":
+                self._add_switch(expose)
+            case "numeric" | "binary" if expose.key is not None:
+                self._add_generic(expose)
+            case _:
+                self._add_raw(expose)
+
+    def finish(self) -> tuple[list[Capability], list[RawFeature]]:
+        for endpoint, found in self.illuminance.items():
+            # Before Zigbee2MQTT 2.0 `illuminance` was a raw sensor value and
+            # `illuminance_lux` the lux reading; since 2.0 `illuminance` is lux.
+            lux = found.get("illuminance_lux") or found["illuminance"]
+            self.capabilities.append(_numeric(Illuminance, lux, endpoint))
+            if "illuminance_lux" in found and "illuminance" in found:
+                self.raw.append(_raw_feature(found["illuminance"]))
+        for endpoint, found in self.power.items():
+            if "power" not in found and "energy" not in found:
+                # A battery sensor's `voltage` is not a power meter.
+                self.raw.extend(_raw_feature(e) for e in found.values())
+                continue
+            self.capabilities.append(
+                PowerMeter(
+                    endpoint=endpoint,
+                    access=_union_access(found.values()),
+                    **{f"{name}_key": e.key for name, e in found.items()},
+                )
+            )
+        return self.capabilities, self.raw
+
+    def _add_generic(self, expose: Expose) -> None:
+        name = expose.name or expose.key or ""
+        if expose.type == "numeric" and name in _NUMERIC_SENSORS:
+            self.capabilities.append(
+                _numeric(_NUMERIC_SENSORS[name], expose, expose.endpoint)
+            )
+        elif expose.type == "numeric" and name in ("illuminance", "illuminance_lux"):
+            self.illuminance.setdefault(expose.endpoint, {})[name] = expose
+        elif expose.type == "numeric" and name in _POWER_FEATURES:
+            self.power.setdefault(expose.endpoint, {})[name] = expose
+        elif expose.type == "binary" and name in _BINARY_SENSORS:
+            assert expose.key is not None
+            self.capabilities.append(
+                _BINARY_SENSORS[name](
+                    key=expose.key,
+                    endpoint=expose.endpoint,
+                    access=expose.access,
+                    value_on=expose.value_on,
+                    value_off=expose.value_off,
+                )
+            )
+        else:
+            self._add_raw(expose)
+
+    def _add_switch(self, expose: Expose) -> None:
+        for feature in expose.features:
+            if feature.type == "binary" and feature.name == "state" and feature.key:
+                self.capabilities.append(
+                    Switch(
+                        key=feature.key,
+                        endpoint=feature.endpoint or expose.endpoint,
+                        access=feature.access,
+                        value_on=feature.value_on,
+                        value_off=feature.value_off,
+                        value_toggle=feature.value_toggle,
+                    )
+                )
+            else:
+                self._add_raw(feature)
+
+    def _add_light(self, expose: Expose) -> None:
+        by_name = {f.name: f for f in expose.features}
+        state = by_name.get("state")
+        if state is None or state.key is None:
+            self._add_raw(expose)
+            return
+        brightness = by_name.get("brightness")
+        color_temp = by_name.get("color_temp")
+        colors = [f for f in expose.features if f.name in ("color_xy", "color_hs")]
+        used = {"state", "brightness", "color_temp", "color_xy", "color_hs"}
+        self.capabilities.append(
+            Light(
+                endpoint=state.endpoint or expose.endpoint,
+                access=state.access,
+                state_key=state.key,
+                value_on=state.value_on,
+                value_off=state.value_off,
+                brightness_key=brightness.key if brightness else None,
+                brightness_range=_int_range(brightness, default=(0, 254)),
+                color_temp_key=color_temp.key if color_temp else None,
+                color_temp_range=_int_range(color_temp, default=None),
+                color_key=colors[0].key if colors else None,
+                color_modes=tuple(
+                    (c.name or "").removeprefix("color_") for c in colors
+                ),
+            )
+        )
+        for feature in expose.features:
+            if feature.name not in used:
+                self._add_raw(feature)
+
+    def _add_raw(self, expose: Expose) -> None:
+        self.raw.extend(_raw_feature(e) for e in expose.keyed())
+
+
+def _numeric[N: NumericSensor](
+    kind: type[N], expose: Expose, endpoint: str | None
+) -> N:
+    assert expose.key is not None
+    return kind(
+        key=expose.key,
+        endpoint=endpoint,
+        access=expose.access,
+        unit=expose.unit,
+        value_min=expose.value_min,
+        value_max=expose.value_max,
+    )
+
+
+def _raw_feature(expose: Expose) -> RawFeature:
+    return RawFeature(
+        feature=expose.name or expose.key or expose.type,
+        type=expose.type,
+        key=expose.key,
+        endpoint=expose.endpoint,
+        access=expose.access,
+        unit=expose.unit,
+    )
+
+
+def _int_range(
+    expose: Expose | None, *, default: tuple[int, int] | None
+) -> tuple[int, int] | None:
+    if expose is None:
+        return None
+    if expose.value_min is None or expose.value_max is None:
+        return default
+    return round(expose.value_min), round(expose.value_max)
+
+
+def _union_access(exposes: Iterable[Expose]) -> int:
+    access = 0
+    for expose in exposes:
+        access |= expose.access
+    return access
+
+
+def _is_on(raw: object, value_on: JsonValue, value_off: JsonValue) -> bool | None:
+    if raw == value_on:
+        return True
+    if raw == value_off:
+        return False
+    return None
+
+
+def _is_number(raw: object) -> bool:
+    return isinstance(raw, int | float) and not isinstance(raw, bool)
+
+
+def _float(raw: object) -> float | None:
+    return (
+        float(raw)
+        if isinstance(raw, int | float) and not isinstance(raw, bool)
+        else None
+    )
+
+
+def _equals(wanted: JsonValue) -> Expectation:
+    return lambda actual: bool(actual == wanted)
+
+
+def _near(wanted: int) -> Expectation:
+    return lambda actual: (
+        _is_number(actual) and abs(actual - wanted) <= _ROUNDING_TOLERANCE
+    )
+
+
+def _add_transition(payload: dict[str, JsonValue], transition: float | None) -> None:
+    if transition is None:
+        return
+    if transition < 0:
+        raise ValueError(f"transition must not be negative, got {transition}")
+    payload["transition"] = transition

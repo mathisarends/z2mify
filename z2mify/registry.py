@@ -1,0 +1,313 @@
+"""The device registry and state cache, fed with decoded Zigbee2MQTT payloads.
+
+Everything here is synchronous and transport-free; the client routes topics to
+these methods and publishes the returned events.
+"""
+
+import logging
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+
+from z2mify.capabilities import Capability, build_capabilities, shared_controls
+from z2mify.device import Device, DeviceCollection, Group, GroupMember
+from z2mify.errors import DeviceNotFound
+from z2mify.events import (
+    AvailabilityChanged,
+    DeviceAdded,
+    DeviceRemoved,
+    DeviceRenamed,
+    Event,
+    ValueChanged,
+)
+from z2mify.exposes import Expose
+from z2mify.live import Commander, LiveEntity, parse_availability
+from z2mify.rooms import RoomResolver, resolve_room
+
+logger = logging.getLogger(__name__)
+
+# State for names the registry does not know yet, e.g. a retained state that
+# arrives before `bridge/devices`, or a device's new name before the rename.
+_MAX_PENDING = 1024
+
+
+class _Definition(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    model: str | None = None
+    vendor: str | None = None
+    description: str | None = None
+    exposes: list[Expose] = Field(default_factory=list)
+
+
+class _BridgeDevice(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    ieee_address: str
+    friendly_name: str
+    type: str = "Unknown"
+    power_source: str | None = None
+    supported: bool = True
+    interview_completed: bool = True
+    disabled: bool = False
+    definition: _Definition | None = None
+
+
+class _BridgeGroupMember(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    ieee_address: str
+    endpoint: int | str | None = None
+
+
+class _BridgeGroup(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: int
+    friendly_name: str
+    members: list[_BridgeGroupMember] = Field(default_factory=list)
+
+
+_ENTRIES = TypeAdapter(list[dict[str, Any]])
+
+
+class Registry:
+    def __init__(self, commander: Commander | None, rooms: RoomResolver | None) -> None:
+        self._commander = commander
+        self._rooms = rooms
+        self._devices: dict[str, Device] = {}
+        self._device_entries: dict[str, dict[str, Any]] = {}
+        self._device_live: dict[str, LiveEntity] = {}
+        self._groups: dict[int, Group] = {}
+        self._group_entries: dict[int, _BridgeGroup] = {}
+        self._group_live: dict[int, LiveEntity] = {}
+        self._by_name: dict[str, Device | Group] = {}
+        self._pending_state: dict[str, tuple[dict[str, Any], datetime]] = {}
+        self._pending_availability: dict[str, bool | None] = {}
+        self.devices_loaded = False
+        self.groups_loaded = False
+
+    @property
+    def devices(self) -> DeviceCollection:
+        return DeviceCollection(sorted(self._devices.values(), key=lambda d: d.name))
+
+    @property
+    def groups(self) -> list[Group]:
+        return sorted(self._groups.values(), key=lambda g: g.name)
+
+    def device(self, name: str | None = None, *, ieee: str | None = None) -> Device:
+        if (name is None) == (ieee is None):
+            raise TypeError("Pass exactly one of name or ieee")
+        if ieee is not None:
+            found = self._devices.get(ieee.lower())
+            if found is None:
+                raise DeviceNotFound(f"No device with IEEE address {ieee!r}")
+            return found
+        entity = self._by_name.get(name) if name is not None else None
+        if not isinstance(entity, Device):
+            raise DeviceNotFound(f"No device named {name!r}")
+        return entity
+
+    def group(self, name: str) -> Group:
+        found = self.find_group(name)
+        if found is None:
+            raise DeviceNotFound(f"No group named {name!r}")
+        return found
+
+    def find_group(self, name: str) -> Group | None:
+        entity = self._by_name.get(name)
+        return entity if isinstance(entity, Group) else None
+
+    def rooms(self) -> list[str]:
+        return sorted({d.room for d in self._devices.values() if d.room is not None})
+
+    def is_known(self, name: str) -> bool:
+        return name in self._by_name
+
+    def apply_devices(self, payload: object, at: datetime) -> list[Event]:
+        entries = _ENTRIES.validate_python(payload)
+        previous = self._devices
+        devices: dict[str, Device] = {}
+        device_entries: dict[str, dict[str, Any]] = {}
+        for entry in entries:
+            try:
+                parsed = _BridgeDevice.model_validate(entry)
+            except ValidationError as error:
+                logger.warning("Skipping malformed device entry: %s", error)
+                continue
+            ieee = parsed.ieee_address.lower()
+            device_entries[ieee] = entry
+            old = previous.get(ieee)
+            if old is not None and self._device_entries.get(ieee) == entry:
+                devices[ieee] = old
+            else:
+                devices[ieee] = self._build_device(parsed, ieee)
+
+        events: list[Event] = []
+        for ieee, device in devices.items():
+            old = previous.get(ieee)
+            if old is None:
+                events.append(DeviceAdded(at=at, device=device))
+            elif old.name != device.name:
+                events.append(DeviceRenamed(at=at, device=device, old_name=old.name))
+        for ieee, device in previous.items():
+            if ieee not in devices:
+                self._device_live.pop(ieee, None)
+                events.append(DeviceRemoved(at=at, device=device))
+
+        self._devices = devices
+        self._device_entries = device_entries
+        self.devices_loaded = True
+        self._rebuild_groups()
+        events.extend(self._replay_pending(at))
+        return events
+
+    def apply_groups(self, payload: object, at: datetime) -> list[Event]:
+        entries = _ENTRIES.validate_python(payload)
+        groups: dict[int, _BridgeGroup] = {}
+        for entry in entries:
+            try:
+                parsed = _BridgeGroup.model_validate(entry)
+            except ValidationError as error:
+                logger.warning("Skipping malformed group entry: %s", error)
+                continue
+            groups[parsed.id] = parsed
+        for group_id in set(self._group_live) - set(groups):
+            del self._group_live[group_id]
+        self._group_entries = groups
+        self.groups_loaded = True
+        self._rebuild_groups()
+        return self._replay_pending(at)
+
+    def apply_state(self, name: str, payload: object, at: datetime) -> list[Event]:
+        if not isinstance(payload, dict):
+            raise ValueError(f"Expected a JSON object on {name!r}, got {payload!r}")
+        entity = self._by_name.get(name)
+        if entity is None:
+            self._buffer_state(name, payload, at)
+            return []
+        live = entity._live
+        if not isinstance(entity, Device):
+            live.merge(payload, at)
+            return []
+        touched = [c for c in _capabilities(entity) if set(c.keys) & payload.keys()]
+        before = [c.value for c in touched]
+        live.merge(payload, at)
+        return [
+            ValueChanged(at=at, device=entity, capability=c, old=old, new=c.value)
+            for c, old in zip(touched, before, strict=True)
+        ]
+
+    def apply_availability(
+        self, name: str, payload: object, at: datetime
+    ) -> list[Event]:
+        available = parse_availability(payload)
+        if available is None:
+            raise ValueError(f"Unknown availability payload {payload!r}")
+        entity = self._by_name.get(name)
+        if entity is None:
+            if len(self._pending_availability) < _MAX_PENDING:
+                self._pending_availability[name] = available
+            return []
+        live = entity._live
+        if live.available == available:
+            return []
+        live.available = available
+        if isinstance(entity, Device):
+            return [AvailabilityChanged(at=at, device=entity, available=available)]
+        return []
+
+    def _build_device(self, parsed: _BridgeDevice, ieee: str) -> Device:
+        live = self._device_live.get(ieee)
+        if live is None:
+            live = self._device_live[ieee] = LiveEntity(
+                parsed.friendly_name, self._commander
+            )
+        live.name = parsed.friendly_name
+        definition = parsed.definition or _Definition()
+        capabilities, raw = build_capabilities(definition.exposes)
+        device = Device(
+            name=parsed.friendly_name,
+            ieee=ieee,
+            type=parsed.type,
+            model=definition.model,
+            vendor=definition.vendor,
+            description=definition.description,
+            power_source=parsed.power_source,
+            supported=parsed.supported,
+            interview_completed=parsed.interview_completed,
+            disabled=parsed.disabled,
+            capabilities=tuple(c.bound(live) for c in capabilities),
+            raw_features=tuple(r.bound(live) for r in raw),
+        )
+        device._live = live
+        device._exposes = {
+            e.key: e for expose in definition.exposes for e in _flatten(expose) if e.key
+        }
+        room = resolve_room(device, self._rooms)
+        return device.model_copy(update={"room": room}) if room else device
+
+    def _rebuild_groups(self) -> None:
+        groups: dict[int, Group] = {}
+        for group_id, entry in self._group_entries.items():
+            live = self._group_live.get(group_id)
+            if live is None:
+                live = self._group_live[group_id] = LiveEntity(
+                    entry.friendly_name, self._commander
+                )
+            live.name = entry.friendly_name
+            members = [self._devices.get(m.ieee_address.lower()) for m in entry.members]
+            controls = shared_controls(
+                [m.capabilities for m in members if m is not None]
+                if all(m is not None for m in members)
+                else []
+            )
+            group = Group(
+                name=entry.friendly_name,
+                id=group_id,
+                members=tuple(
+                    GroupMember(ieee=m.ieee_address.lower(), endpoint=m.endpoint)
+                    for m in entry.members
+                ),
+                capabilities=tuple(c.bound(live) for c in controls),
+            )
+            group._live = live
+            groups[group_id] = group
+        self._groups = groups
+        by_name: dict[str, Device | Group] = {g.name: g for g in groups.values()}
+        by_name.update({d.name: d for d in self._devices.values()})
+        self._by_name = by_name
+
+    def _buffer_state(
+        self, name: str, payload: Mapping[str, Any], at: datetime
+    ) -> None:
+        pending = self._pending_state.get(name)
+        if pending is not None:
+            pending[0].update(payload)
+            self._pending_state[name] = (pending[0], at)
+        elif len(self._pending_state) < _MAX_PENDING:
+            self._pending_state[name] = (dict(payload), at)
+
+    def _replay_pending(self, at: datetime) -> list[Event]:
+        events: list[Event] = []
+        for name in [n for n in self._pending_availability if n in self._by_name]:
+            available = self._pending_availability.pop(name)
+            events.extend(
+                self.apply_availability(
+                    name, {"state": "online" if available else "offline"}, at
+                )
+            )
+        for name in [n for n in self._pending_state if n in self._by_name]:
+            payload, received_at = self._pending_state.pop(name)
+            events.extend(self.apply_state(name, payload, received_at))
+        return events
+
+
+def _capabilities(device: Device) -> list[Capability]:
+    return [*device.capabilities, *device.raw_features]
+
+
+def _flatten(expose: Expose) -> list[Expose]:
+    return [expose, *(f for feature in expose.features for f in _flatten(feature))]

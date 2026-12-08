@@ -1,0 +1,19 @@
+[
+  {
+    "id": 1,
+    "friendly_name": "wohnzimmer",
+    "description": null,
+    "members": [
+      {"ieee_address": "0x0017880100000008", "endpoint": 11},
+      {"ieee_address": "0x0017880100000009", "endpoint": 11}
+    ],
+    "scenes": [{"id": 1, "name": "Abend"}]
+  },
+  {
+    "id": 2,
+    "friendly_name": "leer",
+    "description": null,
+    "members": [],
+    "scenes": []
+  }
+]

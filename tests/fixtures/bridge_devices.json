@@ -1,0 +1,288 @@
+[
+  {
+    "ieee_address": "0x00124b0000000001",
+    "friendly_name": "Coordinator",
+    "type": "Coordinator",
+    "network_address": 0,
+    "supported": true,
+    "disabled": false,
+    "interview_completed": true,
+    "interviewing": false,
+    "definition": null,
+    "endpoints": {"1": {"bindings": [], "clusters": {"input": [], "output": []}}}
+  },
+  {
+    "ieee_address": "0x00158d0000000002",
+    "friendly_name": "arbeitszimmer/klima",
+    "type": "EndDevice",
+    "network_address": 4721,
+    "power_source": "Battery",
+    "model_id": "lumi.weather",
+    "manufacturer": "LUMI",
+    "supported": true,
+    "disabled": false,
+    "interview_completed": true,
+    "interviewing": false,
+    "definition": {
+      "model": "WSDCGQ11LM",
+      "vendor": "Aqara",
+      "description": "Temperature, humidity and pressure sensor",
+      "supports_ota": false,
+      "options": [],
+      "exposes": [
+        {"type": "numeric", "name": "battery", "label": "Battery", "property": "battery", "access": 1, "unit": "%", "value_min": 0, "value_max": 100, "category": "diagnostic", "description": "Remaining battery in %, can take up to 24 hours before reported"},
+        {"type": "numeric", "name": "temperature", "label": "Temperature", "property": "temperature", "access": 1, "unit": "°C", "description": "Measured temperature value"},
+        {"type": "numeric", "name": "humidity", "label": "Humidity", "property": "humidity", "access": 1, "unit": "%", "description": "Measured relative humidity"},
+        {"type": "numeric", "name": "pressure", "label": "Pressure", "property": "pressure", "access": 1, "unit": "hPa", "description": "The measured atmospheric pressure"},
+        {"type": "numeric", "name": "voltage", "label": "Voltage", "property": "voltage", "access": 1, "unit": "mV", "category": "diagnostic", "description": "Voltage of the battery in millivolts"},
+        {"type": "numeric", "name": "linkquality", "label": "Linkquality", "property": "linkquality", "access": 1, "unit": "lqi", "value_min": 0, "value_max": 255, "category": "diagnostic", "description": "Link quality (signal strength)"}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x00158d0000000003",
+    "friendly_name": "arbeitszimmer/bewegung",
+    "type": "EndDevice",
+    "network_address": 18233,
+    "power_source": "Battery",
+    "model_id": "lumi.sensor_motion.aq2",
+    "manufacturer": "LUMI",
+    "supported": true,
+    "disabled": false,
+    "interview_completed": true,
+    "interviewing": false,
+    "definition": {
+      "model": "RTCGQ11LM",
+      "vendor": "Aqara",
+      "description": "Motion sensor",
+      "supports_ota": false,
+      "options": [],
+      "exposes": [
+        {"type": "binary", "name": "occupancy", "label": "Occupancy", "property": "occupancy", "access": 1, "value_on": true, "value_off": false, "description": "Indicates whether the device detected occupancy"},
+        {"type": "numeric", "name": "illuminance", "label": "Illuminance", "property": "illuminance", "access": 1, "unit": "lx", "description": "Measured illuminance"},
+        {"type": "numeric", "name": "device_temperature", "label": "Device temperature", "property": "device_temperature", "access": 1, "unit": "°C", "category": "diagnostic"},
+        {"type": "numeric", "name": "battery", "label": "Battery", "property": "battery", "access": 1, "unit": "%", "value_min": 0, "value_max": 100, "category": "diagnostic"},
+        {"type": "numeric", "name": "linkquality", "label": "Linkquality", "property": "linkquality", "access": 1, "unit": "lqi", "value_min": 0, "value_max": 255, "category": "diagnostic"}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0xa4c1380000000004",
+    "friendly_name": "wohnzimmer/praesenz",
+    "type": "Router",
+    "network_address": 50321,
+    "power_source": "Mains (single phase)",
+    "model_id": "TS0601",
+    "manufacturer": "_TZE204_000000000",
+    "supported": true,
+    "disabled": false,
+    "interview_completed": true,
+    "interviewing": false,
+    "definition": {
+      "model": "ZY-M100-24GV2",
+      "vendor": "Tuya",
+      "description": "24G MmWave radar human presence motion sensor",
+      "supports_ota": false,
+      "options": [],
+      "exposes": [
+        {"type": "binary", "name": "presence", "label": "Presence", "property": "presence", "access": 1, "value_on": true, "value_off": false, "description": "Indicates whether the device detected presence"},
+        {"type": "numeric", "name": "illuminance", "label": "Illuminance", "property": "illuminance", "access": 1, "unit": "lx"},
+        {"type": "numeric", "name": "target_distance", "label": "Target distance", "property": "target_distance", "access": 1, "unit": "m"},
+        {"type": "numeric", "name": "fading_time", "label": "Fading time", "property": "fading_time", "access": 3, "unit": "s", "value_min": 3, "value_max": 1500, "value_step": 1},
+        {"type": "enum", "name": "motion_state", "label": "Motion state", "property": "motion_state", "access": 1, "values": ["none", "small", "medium", "large"]},
+        {"type": "numeric", "name": "linkquality", "label": "Linkquality", "property": "linkquality", "access": 1, "unit": "lqi", "value_min": 0, "value_max": 255, "category": "diagnostic"}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x00158d0000000005",
+    "friendly_name": "flur/tuer",
+    "type": "EndDevice",
+    "network_address": 9001,
+    "power_source": "Battery",
+    "model_id": "lumi.sensor_magnet.aq2",
+    "manufacturer": "LUMI",
+    "supported": true,
+    "disabled": false,
+    "interview_completed": true,
+    "interviewing": false,
+    "definition": {
+      "model": "MCCGQ11LM",
+      "vendor": "Aqara",
+      "description": "Door and window sensor",
+      "supports_ota": false,
+      "options": [],
+      "exposes": [
+        {"type": "binary", "name": "contact", "label": "Contact", "property": "contact", "access": 1, "value_on": false, "value_off": true, "description": "Indicates if the contact is closed (= true) or open (= false)"},
+        {"type": "numeric", "name": "battery", "label": "Battery", "property": "battery", "access": 1, "unit": "%", "value_min": 0, "value_max": 100, "category": "diagnostic"},
+        {"type": "numeric", "name": "linkquality", "label": "Linkquality", "property": "linkquality", "access": 1, "unit": "lqi", "value_min": 0, "value_max": 255, "category": "diagnostic"}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x00158d0000000006",
+    "friendly_name": "arbeitszimmer/schreibtisch-steckdose",
+    "type": "Router",
+    "network_address": 33211,
+    "power_source": "Mains (single phase)",
+    "model_id": "lumi.plug.maeu01",
+    "manufacturer": "LUMI",
+    "supported": true,
+    "disabled": false,
+    "interview_completed": true,
+    "interviewing": false,
+    "definition": {
+      "model": "SP-EUC01",
+      "vendor": "Aqara",
+      "description": "Smart plug EU",
+      "supports_ota": true,
+      "options": [],
+      "exposes": [
+        {"type": "switch", "features": [
+          {"type": "binary", "name": "state", "label": "State", "property": "state", "access": 7, "value_on": "ON", "value_off": "OFF", "value_toggle": "TOGGLE", "description": "On/off state of the switch"}
+        ]},
+        {"type": "numeric", "name": "power", "label": "Power", "property": "power", "access": 5, "unit": "W", "description": "Instantaneous measured power"},
+        {"type": "numeric", "name": "energy", "label": "Energy", "property": "energy", "access": 5, "unit": "kWh", "description": "Sum of consumed energy"},
+        {"type": "numeric", "name": "voltage", "label": "Voltage", "property": "voltage", "access": 5, "unit": "V", "description": "Measured electrical potential value"},
+        {"type": "numeric", "name": "current", "label": "Current", "property": "current", "access": 5, "unit": "A", "description": "Instantaneous measured electrical current"},
+        {"type": "numeric", "name": "device_temperature", "label": "Device temperature", "property": "device_temperature", "access": 1, "unit": "°C", "category": "diagnostic"},
+        {"type": "enum", "name": "power_outage_memory", "label": "Power outage memory", "property": "power_outage_memory", "access": 7, "values": ["ON", "OFF"]},
+        {"type": "numeric", "name": "linkquality", "label": "Linkquality", "property": "linkquality", "access": 1, "unit": "lqi", "value_min": 0, "value_max": 255, "category": "diagnostic"}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x00158d0000000007",
+    "friendly_name": "kueche/wandschalter",
+    "type": "Router",
+    "network_address": 6152,
+    "power_source": "Mains (single phase)",
+    "model_id": "lumi.ctrl_ln2.aq1",
+    "manufacturer": "LUMI",
+    "supported": true,
+    "disabled": false,
+    "interview_completed": true,
+    "interviewing": false,
+    "definition": {
+      "model": "QBKG12LM",
+      "vendor": "Aqara",
+      "description": "Smart wall switch (with neutral, double rocker)",
+      "supports_ota": false,
+      "options": [],
+      "exposes": [
+        {"type": "switch", "endpoint": "left", "features": [
+          {"type": "binary", "name": "state", "label": "State", "property": "state_left", "endpoint": "left", "access": 7, "value_on": "ON", "value_off": "OFF", "value_toggle": "TOGGLE"}
+        ]},
+        {"type": "switch", "endpoint": "right", "features": [
+          {"type": "binary", "name": "state", "label": "State", "property": "state_right", "endpoint": "right", "access": 7, "value_on": "ON", "value_off": "OFF", "value_toggle": "TOGGLE"}
+        ]},
+        {"type": "numeric", "name": "power", "label": "Power", "property": "power", "access": 1, "unit": "W"},
+        {"type": "enum", "name": "action", "label": "Action", "property": "action", "access": 1, "values": ["single_left", "single_right", "single_both"]},
+        {"type": "numeric", "name": "linkquality", "label": "Linkquality", "property": "linkquality", "access": 1, "unit": "lqi", "value_min": 0, "value_max": 255, "category": "diagnostic"}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x0017880100000008",
+    "friendly_name": "wohnzimmer/stehlampe",
+    "type": "Router",
+    "network_address": 41002,
+    "power_source": "Mains (single phase)",
+    "model_id": "LCT015",
+    "manufacturer": "Signify Netherlands B.V.",
+    "supported": true,
+    "disabled": false,
+    "interview_completed": true,
+    "interviewing": false,
+    "definition": {
+      "model": "9290012573A",
+      "vendor": "Philips",
+      "description": "Hue white and color ambiance E26/E27/E14",
+      "supports_ota": true,
+      "options": [],
+      "exposes": [
+        {"type": "light", "features": [
+          {"type": "binary", "name": "state", "label": "State", "property": "state", "access": 7, "value_on": "ON", "value_off": "OFF", "value_toggle": "TOGGLE", "description": "On/off state of this light"},
+          {"type": "numeric", "name": "brightness", "label": "Brightness", "property": "brightness", "access": 7, "value_min": 0, "value_max": 254, "description": "Brightness of this light"},
+          {"type": "numeric", "name": "color_temp", "label": "Color temp", "property": "color_temp", "access": 7, "unit": "mired", "value_min": 150, "value_max": 500, "presets": [{"name": "coolest", "value": 150}, {"name": "warmest", "value": 500}]},
+          {"type": "numeric", "name": "color_temp_startup", "label": "Color temp startup", "property": "color_temp_startup", "access": 7, "unit": "mired", "value_min": 150, "value_max": 500},
+          {"type": "composite", "name": "color_xy", "label": "Color (X/Y)", "property": "color", "access": 7, "features": [
+            {"type": "numeric", "name": "x", "label": "X", "property": "x", "access": 7},
+            {"type": "numeric", "name": "y", "label": "Y", "property": "y", "access": 7}
+          ]},
+          {"type": "composite", "name": "color_hs", "label": "Color (HS)", "property": "color", "access": 7, "features": [
+            {"type": "numeric", "name": "hue", "label": "Hue", "property": "hue", "access": 7},
+            {"type": "numeric", "name": "saturation", "label": "Saturation", "property": "saturation", "access": 7}
+          ]}
+        ]},
+        {"type": "enum", "name": "power_on_behavior", "label": "Power-on behavior", "property": "power_on_behavior", "access": 7, "values": ["off", "on", "toggle", "previous"]},
+        {"type": "enum", "name": "effect", "label": "Effect", "property": "effect", "access": 2, "values": ["blink", "breathe", "okay", "channel_change", "finish_effect", "stop_effect"]},
+        {"type": "numeric", "name": "linkquality", "label": "Linkquality", "property": "linkquality", "access": 1, "unit": "lqi", "value_min": 0, "value_max": 255, "category": "diagnostic"}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x0017880100000009",
+    "friendly_name": "wohnzimmer/leselampe",
+    "type": "Router",
+    "network_address": 41003,
+    "power_source": "Mains (single phase)",
+    "model_id": "LTW010",
+    "manufacturer": "Signify Netherlands B.V.",
+    "supported": true,
+    "disabled": false,
+    "interview_completed": true,
+    "interviewing": false,
+    "definition": {
+      "model": "8718696548738",
+      "vendor": "Philips",
+      "description": "Hue white ambiance E26/E27",
+      "supports_ota": true,
+      "options": [],
+      "exposes": [
+        {"type": "light", "features": [
+          {"type": "binary", "name": "state", "label": "State", "property": "state", "access": 7, "value_on": "ON", "value_off": "OFF", "value_toggle": "TOGGLE"},
+          {"type": "numeric", "name": "brightness", "label": "Brightness", "property": "brightness", "access": 7, "value_min": 0, "value_max": 254},
+          {"type": "numeric", "name": "color_temp", "label": "Color temp", "property": "color_temp", "access": 7, "unit": "mired", "value_min": 153, "value_max": 454}
+        ]},
+        {"type": "numeric", "name": "linkquality", "label": "Linkquality", "property": "linkquality", "access": 1, "unit": "lqi", "value_min": 0, "value_max": 255, "category": "diagnostic"}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x000d6f000000000a",
+    "friendly_name": "0x000d6f000000000a",
+    "type": "EndDevice",
+    "network_address": 12001,
+    "power_source": "Battery",
+    "model_id": "unknown.sensor",
+    "manufacturer": "Unknown",
+    "supported": false,
+    "disabled": false,
+    "interview_completed": true,
+    "interviewing": false,
+    "definition": {
+      "model": "unknown.sensor",
+      "vendor": "Unknown",
+      "description": "Automatically generated definition",
+      "supports_ota": false,
+      "options": [],
+      "exposes": [
+        {"type": "numeric", "name": "temperature", "label": "Temperature", "property": "temperature", "access": 1, "unit": "°C"},
+        {"type": "numeric", "name": "linkquality", "label": "Linkquality", "property": "linkquality", "access": 1, "unit": "lqi", "value_min": 0, "value_max": 255}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x000d6f000000000b",
+    "friendly_name": "bad/klima",
+    "type": "EndDevice",
+    "network_address": 12002,
+    "power_source": "Battery",
+    "supported": true,
+    "disabled": false,
+    "interview_completed": false,
+    "interviewing": true,
+    "definition": null
+  }
+]
