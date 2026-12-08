@@ -25,8 +25,8 @@ All notable changes to this project are documented here. The format follows
   stays up. `FakeZ2M` reports itself online and offers `set_bridge_state()`.
 
 - `Presence`, `device.presence`: the binary `presence` of mmWave radar
-  sensors, which also see people sit still. It was a raw feature before and
-  stays apart from `Occupancy`, the motion of PIR sensors.
+  sensors, separate from the `Occupancy` of PIR motion sensors. Replace
+  `RawFeature` filters for `presence` with `Presence` in `events()` and `on()`.
 
 ### Deprecated
 
@@ -38,6 +38,11 @@ All notable changes to this project are documented here. The format follows
 - `device_state` on device events is the state right after the event. It used
   to read the current state, so an event taken from a stream later showed the
   values of newer reports.
+- Device events use that same snapshot when serializing device and capability
+  fields, so JSON round-trips preserve the recorded values and timestamps.
+- State and availability messages received before discovery replay in arrival
+  order with their original payloads, timestamps and retained flags. A live
+  message can no longer make an earlier retained reading appear live.
 
 ## [0.2.0] - 2026-12-08
 

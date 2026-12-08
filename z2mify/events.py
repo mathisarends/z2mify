@@ -16,8 +16,10 @@ from pydantic import (
     Field,
     JsonValue,
     ModelWrapValidatorHandler,
+    SerializerFunctionWrapHandler,
     ValidationInfo,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -70,31 +72,41 @@ class _DeviceEvent(Event):
         cls, data: Any, validate: ModelWrapValidatorHandler[Self]
     ) -> Self:
         event = validate(data)
-        if not isinstance(data, dict) or not isinstance(data.get("device"), dict):
-            return event
-        if "device_state" not in data:
-            return event
+        if (
+            isinstance(data, dict)
+            and isinstance(data.get("device"), dict)
+            and "device_state" in data
+        ):
+            return event.model_copy(update=event._snapshot_fields())
+        return event
 
-        state = DeviceState.model_validate(data["device_state"])
-        live = event.device._live
+    @model_serializer(mode="wrap")
+    # An unannotated return preserves Pydantic's generated serialization schema.
+    def _serialize_state(self, serialize: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        return serialize(self.model_copy(update=self._snapshot_fields()))
+
+    def _snapshot_fields(self) -> dict[str, Any]:
+        state = self.device_state
+        live = LiveEntity(self.device.name)
         live.values.update(state.raw)
         live.updated_at.update(state.updated_at)
         live.available = state.available
         live.last_seen = state.last_seen
-        device = event.device.model_copy(
+        device = self.device.model_copy(
             update={
                 "capabilities": tuple(
-                    c.model_copy().bound(live) for c in event.device.capabilities
+                    c.model_copy().bound(live) for c in self.device.capabilities
                 ),
                 "raw_features": tuple(
-                    c.model_copy().bound(live) for c in event.device.raw_features
+                    c.model_copy().bound(live) for c in self.device.raw_features
                 ),
             }
         )
+        device._live = live
         updates: dict[str, Any] = {"device": device}
-        if isinstance(event, ValueChanged) and isinstance(data.get("capability"), dict):
-            updates["capability"] = event.capability.bound(live)
-        return event.model_copy(update=updates)
+        if isinstance(self, ValueChanged):
+            updates["capability"] = self.capability.model_copy().bound(live)
+        return updates
 
 
 class _Valued[T](Protocol):

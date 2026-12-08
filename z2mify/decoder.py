@@ -119,7 +119,7 @@ class Decoder:
         if relative == "bridge/devices":
             return registry.apply_devices(json.loads(payload), at)
         if relative == "bridge/groups":
-            return registry.apply_groups(json.loads(payload), at)
+            return registry.apply_groups(json.loads(payload))
         if relative == "bridge/state":
             return self._set_bridge_state(_availability(payload), at)
         if relative.startswith("bridge/"):

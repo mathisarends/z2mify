@@ -5,6 +5,7 @@ these methods and publishes the returned events.
 """
 
 import logging
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -94,16 +95,19 @@ class _BridgeGroup(BaseModel):
 _ENTRIES = TypeAdapter(list[object])
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class _PendingState:
-    payload: dict[str, Any]
+    name: str
+    payload: Mapping[str, Any]
     at: datetime
     retained: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class _PendingAvailability:
+    name: str
     available: bool
+    at: datetime
     retained: bool
 
 
@@ -132,8 +136,9 @@ class Registry:
         self._group_entries: dict[int, _BridgeGroup] = {}
         self._group_live: dict[int, LiveEntity] = {}
         self._by_name: dict[str, Device | Group] = {}
-        self._pending_state: dict[str, _PendingState] = {}
-        self._pending_availability: dict[str, _PendingAvailability] = {}
+        self._pending: deque[_PendingState | _PendingAvailability] = deque(
+            maxlen=_MAX_PENDING
+        )
         self.devices_loaded = False
         self.groups_loaded = False
 
@@ -216,10 +221,10 @@ class Registry:
         self._device_entries = device_entries
         self.devices_loaded = True
         self._rebuild_groups()
-        events.extend(self._replay_pending(at))
+        events.extend(self._replay_pending())
         return events
 
-    def apply_groups(self, payload: object, at: datetime) -> list[AnyEvent]:
+    def apply_groups(self, payload: object) -> list[AnyEvent]:
         entries = _ENTRIES.validate_python(payload)
         groups: dict[int, _BridgeGroup] = {}
         for entry in entries:
@@ -236,7 +241,7 @@ class Registry:
         self._group_entries = groups
         self.groups_loaded = True
         self._rebuild_groups()
-        return self._replay_pending(at)
+        return self._replay_pending()
 
     def apply_state(
         self, name: str, payload: object, at: datetime, *, retained: bool = False
@@ -246,7 +251,11 @@ class Registry:
         _validate_state_numbers(payload)
         entity = self._by_name.get(name)
         if entity is None:
-            self._buffer_state(name, payload, at, retained=retained)
+            self._pending.append(
+                _PendingState(
+                    name=name, payload=dict(payload), at=at, retained=retained
+                )
+            )
             return []
         live = entity._live
         if not isinstance(entity, Device):
@@ -287,16 +296,36 @@ class Registry:
         if available is None:
             raise ValueError(f"Unknown availability payload {payload!r}")
         return self._set_availability(
-            name, at, _PendingAvailability(available=available, retained=retained)
+            _PendingAvailability(
+                name=name, available=available, at=at, retained=retained
+            )
         )
 
-    def _set_availability(
-        self, name: str, at: datetime, report: _PendingAvailability
-    ) -> list[AnyEvent]:
-        entity = self._by_name.get(name)
+    def _replay_pending(self) -> list[AnyEvent]:
+        events: list[AnyEvent] = []
+        for _ in range(len(self._pending)):
+            report = self._pending.popleft()
+            if report.name not in self._by_name:
+                self._pending.append(report)
+                continue
+            match report:
+                case _PendingState():
+                    events.extend(
+                        self.apply_state(
+                            report.name,
+                            report.payload,
+                            report.at,
+                            retained=report.retained,
+                        )
+                    )
+                case _PendingAvailability():
+                    events.extend(self._set_availability(report))
+        return events
+
+    def _set_availability(self, report: _PendingAvailability) -> list[AnyEvent]:
+        entity = self._by_name.get(report.name)
         if entity is None:
-            if len(self._pending_availability) < _MAX_PENDING:
-                self._pending_availability[name] = report
+            self._pending.append(report)
             return []
         live = entity._live
         if live.available == report.available:
@@ -305,7 +334,7 @@ class Registry:
         if isinstance(entity, Device):
             return [
                 AvailabilityChanged(
-                    at=at,
+                    at=report.at,
                     device=entity,
                     available=report.available,
                     retained=report.retained,
@@ -385,32 +414,6 @@ class Registry:
         by_name: dict[str, Device | Group] = {g.name: g for g in groups.values()}
         by_name.update({d.name: d for d in self._devices.values()})
         self._by_name = by_name
-
-    def _buffer_state(
-        self, name: str, payload: Mapping[str, Any], at: datetime, *, retained: bool
-    ) -> None:
-        pending = self._pending_state.get(name)
-        if pending is not None:
-            pending.payload.update(payload)
-            pending.at = at
-            # One live message makes the merged state current.
-            pending.retained = pending.retained and retained
-        elif len(self._pending_state) < _MAX_PENDING:
-            self._pending_state[name] = _PendingState(dict(payload), at, retained)
-
-    def _replay_pending(self, at: datetime) -> list[AnyEvent]:
-        events: list[AnyEvent] = []
-        for name in [n for n in self._pending_availability if n in self._by_name]:
-            report = self._pending_availability.pop(name)
-            events.extend(self._set_availability(name, at, report))
-        for name in [n for n in self._pending_state if n in self._by_name]:
-            pending = self._pending_state.pop(name)
-            events.extend(
-                self.apply_state(
-                    name, pending.payload, pending.at, retained=pending.retained
-                )
-            )
-        return events
 
 
 def _capabilities(device: Device) -> list[AnyCapability]:
