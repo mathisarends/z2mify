@@ -1,7 +1,8 @@
-"""The MQTT boundary.
+"""The MQTT boundary, public API for `Z2M(transport=...)`.
 
 `Z2M` talks to a broker through `Transport` and `Session` only, so tests and
-consumers can swap the broker for `z2mify.testing.FakeZ2M`.
+consumers can swap the broker for `z2mify.testing.FakeZ2M` or build their own
+`MqttTransport`.
 """
 
 import ssl
