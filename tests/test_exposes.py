@@ -135,6 +135,7 @@ def test_unknown_exposes_keep_their_type_and_features() -> None:
 
 @pytest.mark.parametrize("value", [0, 254, 100.5, "warmest"])
 def test_accepts_numbers_in_range_and_presets(value: Any) -> None:
+    # validate_write() returns nothing; a valid write is one that does not raise.
     assert validate_write(_numeric(), value) is None  # type: ignore[func-returns-value]
 
 
@@ -147,6 +148,7 @@ def test_rejects_numbers_out_of_range(value: Any) -> None:
 def test_checks_declared_presets() -> None:
     expose = _numeric(presets=(Preset(name="warmest", value=500),))
 
+    # validate_write() returns nothing; a valid write is one that does not raise.
     assert validate_write(expose, "warmest") is None  # type: ignore[func-returns-value]
     with pytest.raises(ValueError, match="presets"):
         validate_write(expose, "coolest")

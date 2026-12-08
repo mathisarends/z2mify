@@ -315,7 +315,8 @@ class Z2M(Commander):
             # Payloads must never take the client down.
             logger.exception("Failed to handle a message on %s", message.topic)
 
-    def _route(self, relative: str, payload: bytes) -> list[AnyEvent]:
+    # One flat branch per kind of Zigbee2MQTT topic, checked in priority order.
+    def _route(self, relative: str, payload: bytes) -> list[AnyEvent]:  # noqa: PLR0911
         registry, at = self._registry, _now()
         if relative == "bridge/devices":
             return registry.apply_devices(json.loads(payload), at)

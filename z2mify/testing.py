@@ -158,7 +158,7 @@ class FakeZ2M(Transport):
         self.publish(topic, _encode(state), retain=retain)
         await self.settle()
 
-    async def set_availability(self, name: str, online: bool) -> None:
+    async def set_availability(self, name: str, *, online: bool) -> None:
         payload = {"state": "online" if online else "offline"}
         self.publish(
             f"{self.base_topic}/{name}/availability", _encode(payload), retain=True
@@ -187,7 +187,9 @@ class FakeZ2M(Transport):
         for session in list(self._sessions):
             session.deliver(Message(topic, payload, retain=False))
 
-    def handle_client_publish(self, topic: str, payload: bytes, retain: bool) -> None:
+    def handle_client_publish(
+        self, topic: str, payload: bytes, *, retain: bool
+    ) -> None:
         self.publish(topic, payload, retain=retain)
         prefix = f"{self.base_topic}/"
         if not topic.startswith(prefix):
@@ -210,7 +212,7 @@ class FakeZ2M(Transport):
         return [
             Message(topic, payload, retain=True)
             for topic, payload in self._retained.items()
-            if topic_matches(topic_filter, topic)
+            if _topic_matches(topic_filter, topic)
         ]
 
     def _apply_set(self, name: str, body: Payload) -> None:
@@ -277,7 +279,7 @@ class _FakeSession(Session):
         self, topic: str, payload: bytes, *, retain: bool = False
     ) -> None:
         self._check_open()
-        self._broker.handle_client_publish(topic, payload, retain)
+        self._broker.handle_client_publish(topic, payload, retain=retain)
 
     async def messages(self) -> AsyncIterator[Message]:
         while True:
@@ -288,7 +290,7 @@ class _FakeSession(Session):
 
     def deliver(self, message: Message) -> None:
         if not self._closed and any(
-            topic_matches(f, message.topic) for f in self._filters
+            _topic_matches(f, message.topic) for f in self._filters
         ):
             self._queue.put_nowait(message)
 
@@ -300,20 +302,6 @@ class _FakeSession(Session):
     def _check_open(self) -> None:
         if self._closed:
             raise ConnectionFailed("FakeZ2M session is closed")
-
-
-def topic_matches(topic_filter: str, topic: str) -> bool:
-    """MQTT topic filter matching with `+` and `#` wildcards."""
-    filter_levels = topic_filter.split("/")
-    topic_levels = topic.split("/")
-    for index, level in enumerate(filter_levels):
-        if level == "#":
-            return True
-        if index >= len(topic_levels):
-            return False
-        if level not in ("+", topic_levels[index]):
-            return False
-    return len(filter_levels) == len(topic_levels)
 
 
 def numeric(
@@ -343,7 +331,7 @@ def numeric(
     return expose
 
 
-def binary(
+def binary(  # smelt: ignore[VIS001] -- expose builder for consumer tests
     name: str, *, value_on: Any = True, value_off: Any = False, access: int = _READ
 ) -> Payload:
     """A binary expose, e.g. `binary("occupancy")`."""
@@ -374,7 +362,7 @@ def switch(*, endpoint: str | None = None) -> Payload:
     return {"type": "switch", "features": [state]}
 
 
-def light(
+def light(  # smelt: ignore[VIS001] -- expose builder for consumer tests
     *,
     brightness: bool = True,
     color_temp: tuple[int, int] | None = (153, 500),
@@ -421,6 +409,20 @@ def light(
             }
         )
     return {"type": "light", "features": features}
+
+
+def _topic_matches(topic_filter: str, topic: str) -> bool:
+    """MQTT topic filter matching with `+` and `#` wildcards."""
+    filter_levels = topic_filter.split("/")
+    topic_levels = topic.split("/")
+    for index, level in enumerate(filter_levels):
+        if level == "#":
+            return True
+        if index >= len(topic_levels):
+            return False
+        if level not in ("+", topic_levels[index]):
+            return False
+    return len(filter_levels) == len(topic_levels)
 
 
 def _key(name: str, endpoint: str | None) -> str:

@@ -30,7 +30,8 @@ class Session(ABC):
     """One live broker connection."""
 
     @abstractmethod
-    async def subscribe(self, topic_filter: str) -> None: ...
+    async def subscribe(self, topic_filter: str) -> None:
+        """Receive messages on topics matching the MQTT `topic_filter`."""
 
     @abstractmethod
     async def publish(

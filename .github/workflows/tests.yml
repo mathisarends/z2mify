@@ -14,6 +14,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  quality:
+    name: Ruff, mypy, ty, Pylint, Smelt and prek hooks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked --dev
+
+      - name: Run repository checks
+        run: uv run --locked --no-sync prek run --all-files --show-diff-on-failure
+
   unit-tests:
     runs-on: ubuntu-latest
     strategy:
@@ -33,19 +52,15 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --dev
 
-      - name: Lint and format
-        run: |
-          uv run ruff check .
-          uv run ruff format --check .
-
-      - name: Check types
-        run: uv run mypy
-
-      - name: Check architecture and source conventions
-        run: uv run smelt check --fail-on warning --format concise
+      # The hooks check the 3.12 baseline; this checks each supported version.
+      - name: Check types for this Python version
+        run: >-
+          uv run --locked --no-sync ty check
+          --python-version ${{ matrix.python-version }}
+          --error-on-warning --output-format github
 
       - name: Run unit tests
-        run: uv run pytest --cov --cov-report=term-missing
+        run: uv run --locked --no-sync pytest --cov --cov-report=term-missing
 
   integration-tests:
     runs-on: ubuntu-latest

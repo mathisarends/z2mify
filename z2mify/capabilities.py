@@ -92,12 +92,12 @@ class Capability(BaseModel):
         """The state payload keys this capability reads."""
         raise NotImplementedError
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def value(self) -> Any:
         raise NotImplementedError
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def updated_at(self) -> datetime | None:
         stamps = [
@@ -128,7 +128,7 @@ class NumericSensor(Capability):
     def keys(self) -> tuple[str, ...]:
         return (self.key,)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def value(self) -> float | None:
         raw = self._raw(self.key)
@@ -154,7 +154,7 @@ class Illuminance(NumericSensor):
 
 
 class _IntegerSensor(NumericSensor):
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def value(self) -> int | None:
         raw = self._raw(self.key)
@@ -180,7 +180,7 @@ class BinarySensor(Capability):
     def keys(self) -> tuple[str, ...]:
         return (self.key,)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def value(self) -> bool | None:
         raw = self._raw(self.key)
@@ -200,7 +200,7 @@ class Contact(BinarySensor):
 
     type: Literal[CapabilityType.CONTACT] = CapabilityType.CONTACT
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def value(self) -> bool | None:
         # Zigbee2MQTT declares `contact` with value_on=false ("on" is the
@@ -221,7 +221,7 @@ class Switch(Capability):
     def keys(self) -> tuple[str, ...]:
         return (self.key,)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def value(self) -> bool | None:
         return _is_on(self._raw(self.key), self.value_on, self.value_off)
@@ -293,7 +293,7 @@ class Light(Capability):
         )
         return tuple(k for k in keys if k is not None)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def value(self) -> LightState:
         color = self._raw(self.color_key)
@@ -439,7 +439,7 @@ class PowerMeter(Capability):
         keys = (self.power_key, self.energy_key, self.voltage_key, self.current_key)
         return tuple(k for k in keys if k is not None)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def value(self) -> PowerReading:
         return PowerReading(
@@ -484,7 +484,7 @@ class RawFeature(Capability):
     def keys(self) -> tuple[str, ...]:
         return () if self.key is None else (self.key,)
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def value(self) -> JsonValue:
         value: JsonValue = self._raw(self.key)
@@ -511,7 +511,7 @@ type AnyCapability = Annotated[
 
 def build_capabilities(
     exposes: Iterable[Expose],
-) -> tuple[list[Capability], list[RawFeature]]:
+) -> tuple[list[AnyCapability], list[RawFeature]]:
     """Map a device's exposes to typed capabilities and raw features."""
     builder = _Builder()
     for expose in exposes:
@@ -519,11 +519,11 @@ def build_capabilities(
     return builder.finish()
 
 
-def shared_controls(members: Sequence[Sequence[Capability]]) -> list[Capability]:
+def shared_controls(members: Sequence[Sequence[Capability]]) -> list[AnyCapability]:
     """Controls every group member supports, addressed with plain group keys."""
     if not members:
         return []
-    shared: list[Capability] = []
+    shared: list[AnyCapability] = []
     switches = [find_default(caps, Switch) for caps in members]
     if all(s is not None and Access.SETTABLE in s.access for s in switches):
         shared.append(Switch(key="state", access=Access.PUBLISHED | Access.SETTABLE))
@@ -593,7 +593,7 @@ _COLOR_MODES: Mapping[str, ColorMode] = {
 
 class _Builder:
     def __init__(self) -> None:
-        self.capabilities: list[Capability] = []
+        self.capabilities: list[AnyCapability] = []
         self.raw: list[RawFeature] = []
         self.illuminance: dict[str | None, dict[str, NumericExpose]] = {}
         self.power: dict[str | None, dict[str, NumericExpose]] = {}
@@ -626,7 +626,7 @@ class _Builder:
             case _:
                 self._add_raw(expose)
 
-    def finish(self) -> tuple[list[Capability], list[RawFeature]]:
+    def finish(self) -> tuple[list[AnyCapability], list[RawFeature]]:
         for endpoint, found in self.illuminance.items():
             # Before Zigbee2MQTT 2.0 `illuminance` was a raw sensor value and
             # `illuminance_lux` the lux reading; since 2.0 `illuminance` is lux.

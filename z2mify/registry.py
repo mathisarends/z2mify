@@ -13,7 +13,12 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
-from z2mify.capabilities import Capability, build_capabilities, shared_controls
+from z2mify.capabilities import (
+    AnyCapability,
+    Capability,
+    build_capabilities,
+    shared_controls,
+)
 from z2mify.device import (
     Device,
     DeviceCollection,
@@ -244,10 +249,10 @@ class Registry:
         available = parse_availability(payload)
         if available is None:
             raise ValueError(f"Unknown availability payload {payload!r}")
-        return self._set_availability(name, available, at)
+        return self._set_availability(name, at, available=available)
 
     def _set_availability(
-        self, name: str, available: bool, at: datetime
+        self, name: str, at: datetime, *, available: bool
     ) -> list[AnyEvent]:
         entity = self._by_name.get(name)
         if entity is None:
@@ -349,14 +354,14 @@ class Registry:
         events: list[AnyEvent] = []
         for name in [n for n in self._pending_availability if n in self._by_name]:
             available = self._pending_availability.pop(name)
-            events.extend(self._set_availability(name, available, at))
+            events.extend(self._set_availability(name, at, available=available))
         for name in [n for n in self._pending_state if n in self._by_name]:
             payload, received_at = self._pending_state.pop(name)
             events.extend(self.apply_state(name, payload, received_at))
         return events
 
 
-def _capabilities(device: Device) -> list[Capability]:
+def _capabilities(device: Device) -> list[AnyCapability]:
     return [*device.capabilities, *device.raw_features]
 
 

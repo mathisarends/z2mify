@@ -1,18 +1,61 @@
+minimum_prek_version: "0.6.1"
+default_install_hook_types: [pre-commit]
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # v6.0.0
     hooks:
-      - id: trailing-whitespace
-      - id: end-of-file-fixer
-      - id: check-yaml
-      - id: check-toml
       - id: check-added-large-files
       - id: check-merge-conflict
+      - id: check-toml
+      - id: check-yaml
       - id: debug-statements
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
 
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.12.0
+  # Project tools run from uv.lock, so hooks, CI and editors use the same versions.
+  - repo: local
     hooks:
-      - id: ruff
-        args: [--fix]
+      - id: uv-lock
+        name: uv lockfile
+        entry: uv lock --check
+        language: system
+        pass_filenames: false
+        files: ^(pyproject\.toml|uv\.lock|\.python-version)$
+      - id: ruff-check
+        name: Ruff lint
+        entry: uv run --locked --no-sync ruff check --fix --force-exclude
+        language: system
+        require_serial: true
+        types_or: [python, pyi]
       - id: ruff-format
+        name: Ruff format
+        entry: uv run --locked --no-sync ruff format --force-exclude
+        language: system
+        require_serial: true
+        types_or: [python, pyi]
+      - id: mypy
+        name: mypy type check
+        entry: uv run --locked --no-sync mypy
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: ty
+        name: ty type check
+        entry: uv run --locked --no-sync ty check --error-on-warning
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: pylint
+        name: Pylint control flow and overrides
+        entry: uv run --locked --no-sync pylint z2mify tests
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: smelt
+        name: Smelt architecture and conventions
+        entry: uv run --locked --no-sync smelt check --fail-on warning --format concise
+        language: system
+        pass_filenames: false
+        always_run: true

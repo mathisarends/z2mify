@@ -206,7 +206,7 @@ def parse_exposes(raw: Iterable[Any]) -> list[Expose]:
     return _EXPOSES.validate_python(list(raw))
 
 
-def features_of(expose: Expose) -> tuple[Expose, ...]:
+def _features_of(expose: Expose) -> tuple[Expose, ...]:
     match expose:
         case (
             CompositeExpose(features=features)
@@ -229,14 +229,14 @@ def keyed(expose: Expose) -> Iterator[Expose]:
     if expose.key is not None:
         yield expose
         return
-    for feature in features_of(expose):
+    for feature in _features_of(expose):
         yield from keyed(feature)
 
 
 def flatten(expose: Expose) -> Iterator[Expose]:
     """Yield the expose and every nested feature."""
     yield expose
-    for feature in features_of(expose):
+    for feature in _features_of(expose):
         yield from flatten(feature)
 
 

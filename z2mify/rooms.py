@@ -13,17 +13,17 @@ type RoomResolver = Mapping[str, str] | Callable[[Device], str | None]
 
 
 def resolve_room(device: Device, rooms: RoomResolver | None) -> str | None:
-    if callable(rooms):
-        return rooms(device)
-    if rooms is not None:
+    if isinstance(rooms, Mapping):
         for key, room in rooms.items():
             if normalize_ieee(key) == device.ieee:
                 return room
         if device.name in rooms:
             return rooms[device.name]
-    return room_from_name(device.name)
+    elif rooms is not None:
+        return rooms(device)
+    return _room_from_name(device.name)
 
 
-def room_from_name(name: str) -> str | None:
+def _room_from_name(name: str) -> str | None:
     room, separator, rest = name.partition("/")
     return room if separator and room and rest else None

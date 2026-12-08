@@ -7,8 +7,10 @@ Run `uv run smelt check --fail-on warning` after changing code or the policy.
   Zigbee2MQTT. Presence logic, automations, persistence and CLIs for end users
   belong in the consumers (circadia, climago, omarchy-zigbee). See the
   non-goals in `README.md` before widening the scope.
-- `z2mify/client.py` is the only module that talks to a transport. Everything
-  else works on decoded payloads so it can be tested without MQTT.
+- `z2mify/client.py` is the only module that talks to a transport, and
+  `z2mify/transport.py` the only one that imports aiomqtt. Everything else
+  works on decoded payloads so it can be tested without MQTT. The layers in
+  `smelt.yml` enforce this; `z2mify.testing` replaces the transport for tests.
 - Model devices by capability, never by vendor or model. New hardware must work
   without code changes when it exposes known features.
 - Name modules and packages without a leading underscore. Python special
@@ -27,8 +29,11 @@ Run `uv run smelt check --fail-on warning` after changing code or the policy.
 Before finishing a change, run:
 
 ```bash
-uv run ruff check . && uv run ruff format --check .
-uv run mypy
-uv run smelt check --fail-on warning --format concise
+uv run prek run --all-files
 uv run pytest
 ```
+
+`prek` runs Ruff, mypy, ty, Pylint and Smelt from `uv.lock`. Give every
+`noqa`, `type: ignore`, `ty: ignore` and `smelt: ignore` a reason, either after
+` -- ` or in a comment directly above. Do not relax `smelt.yml` or record debt
+to pass a check.

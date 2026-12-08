@@ -58,8 +58,7 @@ def _describe(device: Device) -> str:
     header = f"{device.name}  ({', '.join(str(f) for f in flags if f)})"
     product = " ".join(p for p in (device.vendor, device.model) if p)
     lines = [header, f"  {product or device.type}  {device.ieee}"]
-    for capability in device.capabilities:
-        lines.append(f"  {capability.name}: {_value(capability)}")
+    lines.extend(f"  {c.name}: {_value(c)}" for c in device.capabilities)
     if device.raw_features:
         lines.append(f"  raw: {', '.join(r.name for r in device.raw_features)}")
     return "\n".join(lines)
