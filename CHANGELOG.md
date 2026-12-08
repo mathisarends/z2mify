@@ -39,3 +39,10 @@ All notable changes to this project are documented here. The format follows
 - Rooms from the friendly-name convention, a mapping or a resolver.
 - `z2mify.testing.FakeZ2M`, an in-memory Zigbee2MQTT for consumer tests.
 - `z2mify devices`, a debug listing.
+
+### Fixed
+
+- Commands through removed device or group handles are rejected, even if a
+  different entity reuses the same MQTT name.
+- Confirmed commands require fresh reports of the expected properties,
+  including the requested light color.

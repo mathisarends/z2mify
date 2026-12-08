@@ -154,7 +154,7 @@ class Registry:
                 events.append(DeviceRenamed(at=at, device=device, old_name=old.name))
         for ieee, device in previous.items():
             if ieee not in devices:
-                self._device_live.pop(ieee, None)
+                self._device_live.pop(ieee).detach()
                 events.append(DeviceRemoved(at=at, device=device))
 
         self._devices = devices
@@ -175,7 +175,7 @@ class Registry:
                 continue
             groups[parsed.id] = parsed
         for group_id in set(self._group_live) - set(groups):
-            del self._group_live[group_id]
+            self._group_live.pop(group_id).detach()
         self._group_entries = groups
         self.groups_loaded = True
         self._rebuild_groups()
