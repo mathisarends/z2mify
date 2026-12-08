@@ -1,3 +1,220 @@
-# z2mify
+# 🐝 z2mify
 
-Typed async Python client for Zigbee2MQTT.
+![Tests](https://github.com/mathisarends/z2mify/actions/workflows/tests.yml/badge.svg)
+![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue)
+![PyPI](https://img.shields.io/pypi/v/z2mify)
+![License](https://img.shields.io/badge/license-MIT-informational)
+
+Typed async Python client for [Zigbee2MQTT](https://www.zigbee2mqtt.io/). It
+answers four questions and nothing more: which devices exist, what state they
+are in, what is happening right now, and what can be controlled.
+
+Devices, groups and capabilities come from Zigbee2MQTT itself, never from a
+local config file, and devices are typed by what they expose. An Aqara climate
+sensor is simply `Temperature + Humidity + Pressure + Battery`, so new hardware
+works without code changes.
+
+## Installation
+
+Requires Python 3.12+ and a broker that Zigbee2MQTT publishes to.
+
+```bash
+uv add z2mify
+# or: pip install z2mify
+```
+
+## Quickstart
+
+```python
+import asyncio
+
+from z2mify import Z2M, Humidity, Occupancy
+
+
+async def main() -> None:
+    async with Z2M("mqtt://homeserver") as z2m:
+        klima = z2m.device("arbeitszimmer/klima")
+        print(klima.temperature.value, klima.humidity.value, klima.available)
+
+        for sensor in z2m.devices.with_capability(Humidity):
+            print(sensor.name, sensor.room, sensor.humidity.value)
+
+        await z2m.device("arbeitszimmer/schreibtisch-steckdose").switch.off()
+
+        async for event in z2m.events(Occupancy, room="arbeitszimmer"):
+            print(event.device.name, event.old, event.new)
+
+
+asyncio.run(main())
+```
+
+On Windows, aiomqtt needs a selector event loop:
+`asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)`.
+
+## Connecting
+
+`Z2M` is the only entry point. Entering it connects, subscribes and waits until
+Zigbee2MQTT's device registry is loaded, so you never see an empty client.
+Without a context manager, use `await z2m.connect()` and `await z2m.close()`.
+
+| Option | Default | Notes |
+| --- | --- | --- |
+| `url` | `mqtt://localhost:1883` | `mqtt://` or `mqtts://` (TLS), credentials allowed in the URL |
+| `base_topic` | `zigbee2mqtt` | Must match Zigbee2MQTT's `mqtt.base_topic` |
+| `username` / `password` | none | Override URL credentials |
+| `client_id` | `z2mify-<random>` | Unique per process |
+| `ready_timeout` | 10 s | Max wait for `bridge/devices`, else `NotReady` |
+| `rooms` | naming convention | See [Rooms](#rooms) |
+| `command_timeout` | 5 s | How long `confirm=True` waits |
+
+Lost connections are retried with exponential backoff (1 s up to 30 s). After a
+reconnect the registry and state refresh from retained messages, and the event
+stream reports `ConnectionLost` and `ConnectionRestored`.
+
+## Devices and capabilities
+
+```python
+z2m.devices                                   # DeviceCollection
+z2m.devices.with_capability(Temperature)      # skips coordinator and unsupported devices
+z2m.devices.in_room("arbeitszimmer")
+z2m.device("arbeitszimmer/klima")             # by friendly name
+z2m.device(ieee="0x00158d0000000002")         # by IEEE address, survives renames
+z2m.groups, z2m.group("wohnzimmer")
+z2m.rooms()
+```
+
+Capabilities are attributes in snake_case. Reading one a device lacks raises
+`CapabilityNotSupported`; `device.has(Temperature)` checks first.
+
+| Capability | Attribute | Value | Access |
+| --- | --- | --- | --- |
+| `Temperature` | `temperature` | `float` °C | read |
+| `Humidity` | `humidity` | `float` % | read |
+| `Pressure` | `pressure` | `float` hPa | read |
+| `Occupancy` | `occupancy` | `bool` | read |
+| `Illuminance` | `illuminance` | `float` lx | read |
+| `Contact` | `contact` | `bool`, `True` = closed | read |
+| `Battery` | `battery` | `int` % | read |
+| `LinkQuality` | `link_quality` | `int` 0–255 | read |
+| `Switch` | `switch` / `switches` | `bool` | read/write |
+| `Light` | `light` / `lights` | `LightState` | read/write |
+| `PowerMeter` | `power_meter` | `PowerReading` (W, kWh, V, A) | read |
+
+Units, ranges and enum values come from the expose and stay on the capability,
+for example `lamp.light.brightness_range == (0, 254)`. Multi-endpoint devices
+get one capability per endpoint: `wall.switches["left"]`. Exposes without a
+typed capability are kept in `device.raw_features`, so nothing is lost.
+
+## State
+
+z2mify caches the last known state, so reads are synchronous and never hit the
+network. Partial reports are merged.
+
+```python
+klima.temperature.value         # None until reported
+klima.temperature.updated_at
+klima.available                 # None when Zigbee2MQTT availability is off
+klima.last_seen
+klima.state                     # frozen snapshot; klima.state.raw is the merged dict
+await klima.refresh()           # /get for every gettable property
+```
+
+Many battery-powered devices sleep and ignore `refresh()`. State after startup
+comes from retained messages if Zigbee2MQTT publishes them (`retain: true` per
+device); otherwise it fills with the next report.
+
+All models are frozen Pydantic models; `device.model_dump(mode="json")`
+includes current values, so CLIs and agents can print them directly.
+
+## Events
+
+```python
+async for event in z2m.events(Occupancy, room="arbeitszimmer"):
+    ...
+
+unsubscribe = z2m.on(Contact, handler)        # sync or async handler
+```
+
+| Event | Emitted when |
+| --- | --- |
+| `ValueChanged` | a capability value changes (`device`, `capability`, `old`, `new`, `at`) |
+| `AvailabilityChanged` | a device goes online or offline |
+| `DeviceAdded` / `DeviceRemoved` / `DeviceRenamed` | the registry changes |
+| `ConnectionLost` / `ConnectionRestored` | the broker connection drops or returns |
+
+Filter with capability or event classes as positional arguments, and with
+`device=`, `room=`, `group=` and `event=`. Filters combine with AND. Identical
+reports produce no `ValueChanged` unless you pass `include_unchanged=True`,
+which helps with occupancy sensors that re-send `true`. Each stream has its own
+bounded queue (`maxsize=1000`); on overflow the oldest events are dropped, so a
+slow consumer never blocks the client.
+
+## Commands
+
+```python
+await plug.switch.off()
+await lamp.light.turn_on(brightness=0.6, color_temp=2700, transition=2)
+await lamp.light.turn_on(color="#ff8800")
+await z2m.group("wohnzimmer").light.turn_off()
+await device.set({"state_l2": "ON"})          # raw payload
+```
+
+The API uses friendly units: brightness is 0.0–1.0 and colour temperature is in
+Kelvin; z2mify converts to Zigbee2MQTT's 0–254 and mireds. Values are checked
+against the expose before anything is published, so invalid input raises
+`ValueError` locally. Commands are fire-and-forget; `confirm=True` waits until
+the state topic reflects the change and raises `CommandTimeout` otherwise.
+Groups offer the controls all their members share.
+
+## Rooms
+
+Zigbee2MQTT has no rooms, so z2mify uses a convention: the part of the friendly
+name before the first `/` is the room. `arbeitszimmer/klima` is in
+`arbeitszimmer`; a name without `/` has no room. Override it with a mapping
+keyed by IEEE address or friendly name, or with a callable:
+
+```python
+Z2M(url, rooms={"0x00158d0000000002": "buero"})
+Z2M(url, rooms=lambda device: lookup(device.ieee))
+```
+
+Rooms are labels only; there is no room-level state.
+
+## Testing your code
+
+`z2mify.testing.FakeZ2M` is an in-memory broker that behaves like
+Zigbee2MQTT. It keeps retained messages, obeys `/set` and answers `/get`.
+
+```python
+from z2mify.testing import FakeZ2M, numeric, switch
+
+
+async def test_turns_off_the_heater() -> None:
+    fake = FakeZ2M()
+    fake.add_device("buero/klima", exposes=[numeric("temperature", unit="°C")])
+    fake.add_device("buero/heizung", exposes=[switch()], type="Router")
+
+    async with fake.client() as z2m:
+        await fake.report("buero/klima", {"temperature": 24.0})
+        await my_rule(z2m)
+
+    assert fake.commands == [("buero/heizung", "set", {"state": "OFF"})]
+```
+
+## Debug command
+
+```bash
+uvx z2mify devices --url mqtt://homeserver
+uvx z2mify devices --json
+```
+
+## Scope
+
+z2mify is access only. Presence logic (debouncing, timeouts, combining
+sensors), automations, schedules, history, network administration (pairing,
+OTA, renaming), end-user CLIs and other backends (ZHA, deCONZ, Home Assistant)
+belong in the applications built on it.
+
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).

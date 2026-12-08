@@ -43,7 +43,7 @@ Z2MIFY_TEST_BROKER=mqtt://localhost:1883 uv run pytest -m integration
 
 1. Add a fixture device that exposes the feature to `tests/fixtures/`.
 2. Add the capability class to `z2mify/capabilities.py` and map its expose in
-   `z2mify/exposes.py`.
+   the `_Builder` at the bottom of that module.
 3. Add a typed accessor on `Device` and export the class from `z2mify`.
 4. Cover parsing, state and (for writable capabilities) command validation.
 5. Note the addition in `CHANGELOG.md` under `Unreleased`.
