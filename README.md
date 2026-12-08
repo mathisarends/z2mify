@@ -33,15 +33,15 @@ from z2mify import Z2M, Humidity, Occupancy
 
 async def main() -> None:
     async with Z2M("mqtt://homeserver") as z2m:
-        klima = z2m.device("arbeitszimmer/klima")
-        print(klima.temperature.value, klima.humidity.value, klima.available)
+        climate = z2m.device("office/climate")
+        print(climate.temperature.value, climate.humidity.value, climate.available)
 
         for sensor in z2m.devices.with_capability(Humidity):
             print(sensor.name, sensor.room, sensor.humidity.value)
 
-        await z2m.device("arbeitszimmer/schreibtisch-steckdose").switch.off()
+        await z2m.device("office/desk-plug").switch.off()
 
-        async for event in z2m.events(Occupancy, room="arbeitszimmer"):
+        async for event in z2m.events(Occupancy, room="office"):
             print(event.device.name, event.old, event.new)
 
 
@@ -76,10 +76,10 @@ stream reports `ConnectionLost` and `ConnectionRestored`.
 ```python
 z2m.devices  # DeviceCollection
 z2m.devices.with_capability(Temperature)  # skips coordinator and unsupported devices
-z2m.devices.in_room("arbeitszimmer")
-z2m.device("arbeitszimmer/klima")  # by friendly name
+z2m.devices.in_room("office")
+z2m.device("office/climate")  # by friendly name
 z2m.device(ieee="0x00158d0000000002")  # by IEEE address, survives renames
-z2m.groups, z2m.group("wohnzimmer")
+z2m.groups, z2m.group("living_room")
 z2m.rooms()
 ```
 
@@ -116,12 +116,12 @@ z2mify caches the last known state, so reads are synchronous and never hit the
 network. Partial reports are merged.
 
 ```python
-klima.temperature.value  # None until reported
-klima.temperature.updated_at
-klima.available  # None when Zigbee2MQTT availability is off
-klima.last_seen
-klima.state  # frozen snapshot; klima.state.raw is the merged dict
-await klima.refresh()  # /get for every gettable property
+climate.temperature.value  # None until reported
+climate.temperature.updated_at
+climate.available  # None when Zigbee2MQTT availability is off
+climate.last_seen
+climate.state  # frozen snapshot; climate.state.raw is the merged dict
+await climate.refresh()  # /get for every gettable property
 ```
 
 Many battery-powered devices sleep and ignore `refresh()`. State after startup
@@ -134,7 +134,7 @@ includes current values, so CLIs and agents can print them directly.
 ## Events
 
 ```python
-async for event in z2m.events(Occupancy, room="arbeitszimmer"):
+async for event in z2m.events(Occupancy, room="office"):
     ...
 
 unsubscribe = z2m.on(Contact, handler)  # sync or async handler
@@ -159,7 +159,7 @@ dispatches on it and type checkers narrow each case. Event fields also
 match positionally:
 
 ```python
-async for event in z2m.events(device="arbeitszimmer/klima"):
+async for event in z2m.events(device="office/climate"):
     match event:
         case ValueChanged(device, Temperature(unit=unit), old, new):
             print(f"{device.name}: {old} -> {new} {unit}")
@@ -178,11 +178,11 @@ sent to another process or an agent.
 await plug.switch.off()
 await lamp.light.turn_on(brightness=0.6, color_temp=2700, transition=2)
 await lamp.light.turn_on(color="#ff8800")
-await z2m.group("wohnzimmer").light.turn_off()
+await z2m.group("living_room").light.turn_off()
 await device.set({"state_l2": "ON"})  # raw payload
 ```
 
-The API uses friendly units: brightness is 0.0–1.0 and colour temperature is in
+The API uses friendly units: brightness is 0.0–1.0 and color temperature is in
 Kelvin; z2mify converts to Zigbee2MQTT's 0–254 and mireds. Values are checked
 against the expose before anything is published, so invalid input raises
 `ValueError` locally. Commands are fire-and-forget; `confirm=True` waits until
@@ -192,12 +192,12 @@ Groups offer the controls all their members share.
 ## Rooms
 
 Zigbee2MQTT has no rooms, so z2mify uses a convention: the part of the friendly
-name before the first `/` is the room. `arbeitszimmer/klima` is in
-`arbeitszimmer`; a name without `/` has no room. Override it with a mapping
-keyed by IEEE address or friendly name, or with a callable:
+name before the first `/` is the room. `office/climate` is in `office`; a name
+without `/` has no room. Override it with a mapping keyed by IEEE address or
+friendly name, or with a callable:
 
 ```python
-Z2M(url, rooms={"0x00158d0000000002": "buero"})
+Z2M(url, rooms={"0x00158d0000000002": "study"})
 Z2M(url, rooms=lambda device: lookup(device.ieee))
 ```
 
@@ -214,14 +214,14 @@ from z2mify.testing import FakeZ2M, numeric, switch
 
 async def test_turns_off_the_heater() -> None:
     fake = FakeZ2M()
-    fake.add_device("buero/klima", exposes=[numeric("temperature", unit="°C")])
-    fake.add_device("buero/heizung", exposes=[switch()], type="Router")
+    fake.add_device("office/climate", exposes=[numeric("temperature", unit="°C")])
+    fake.add_device("office/heater", exposes=[switch()], type="Router")
 
     async with fake.client() as z2m:
-        await fake.report("buero/klima", {"temperature": 24.0})
+        await fake.report("office/climate", {"temperature": 24.0})
         await my_rule(z2m)
 
-    assert fake.commands == [("buero/heizung", "set", {"state": "OFF"})]
+    assert fake.commands == [("office/heater", "set", {"state": "OFF"})]
 ```
 
 ## Debug command
