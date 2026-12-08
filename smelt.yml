@@ -16,8 +16,33 @@ architecture:
     type_checking_cycles: ignore
   layers:
     model:
-      modules: [z2mify]
+      modules:
+        - z2mify.errors
+        - z2mify.exposes
+        - z2mify.live
+        - z2mify.capabilities
+        - z2mify.device
+        - z2mify.rooms
+        - z2mify.events
+        - z2mify.registry
       third_party: {default: deny, allow: [pydantic]}
+    transport:
+      modules: [z2mify.transport]
+      may_depend_on: [model]
+      third_party: {default: deny, allow: [aiomqtt]}
+    # Outer layers reach aiomqtt only through the transport.
+    client:
+      modules: [z2mify.client]
+      may_depend_on: [model, transport]
+      third_party: {default: deny, allow: [pydantic, aiomqtt]}
+    testing:
+      modules: [z2mify.testing]
+      may_depend_on: [model, transport, client]
+      third_party: {default: deny, allow: [pydantic, aiomqtt]}
+    api:
+      modules: [z2mify]
+      may_depend_on: [model, transport, client]
+      third_party: {default: deny, allow: [pydantic, aiomqtt]}
 
 style:
   private_modules: forbid

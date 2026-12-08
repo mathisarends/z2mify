@@ -19,6 +19,7 @@ from .capabilities import (
     Switch,
     Temperature,
 )
+from .client import Z2M
 from .device import Device, DeviceCollection, DeviceState, Group, GroupMember
 from .errors import (
     CapabilityNotSupported,
@@ -44,6 +45,7 @@ from .exposes import Access, Expose
 from .rooms import RoomResolver
 
 __all__ = [
+    "Z2M",
     "Access",
     "AvailabilityChanged",
     "Battery",
