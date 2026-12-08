@@ -315,7 +315,7 @@ class Z2M(Commander):
                 if was_up:
                     logger.warning("Lost the MQTT connection: %s", error)
                     self._decoder.forget_bridge_state()
-                    self._publish([ConnectionLost(at=self._clock())])
+                    self._publish([ConnectionLost(at=self._clock(), reason=str(error))])
                 else:
                     logger.debug("Reconnect failed: %s", error)
             await asyncio.sleep(delay)

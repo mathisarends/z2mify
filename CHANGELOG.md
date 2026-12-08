@@ -13,6 +13,10 @@ All notable changes to this project are documented here. The format follows
 - `Resynced`, emitted after `ConnectionRestored` once the broker has replayed
   the retained messages, so devices, state and `bridge_online` are current
   again.
+- `ConnectionLost.reason`, the message of the error that ended the session,
+  so applications can record it without hooking into `logging`. The field
+  is required, so a `ConnectionLost` built by hand or serialized by an earlier
+  version needs one.
 
 ### Fixed
 

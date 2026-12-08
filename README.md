@@ -175,7 +175,7 @@ unsubscribe = z2m.on(Contact, handler)  # sync or async handler
 | `ValueChanged` | a capability value changes (`device`, `capability`, `old`, `new`, `at`) |
 | `AvailabilityChanged` | a device goes online or offline |
 | `DeviceAdded` / `DeviceRemoved` / `DeviceRenamed` | the registry changes |
-| `ConnectionLost` / `ConnectionRestored` | the broker connection drops or returns |
+| `ConnectionLost` / `ConnectionRestored` | the broker connection drops (`reason`) or returns |
 | `Resynced` | the broker replayed the retained messages after a reconnect |
 | `BridgeStateChanged` | Zigbee2MQTT itself goes online or offline (`online`) |
 
