@@ -50,6 +50,18 @@ class CapabilityType(StrEnum):
     TEMPERATURE = "temperature"
     HUMIDITY = "humidity"
     PRESSURE = "pressure"
+    CO2 = "co2"
+    VOC = "voc"
+    VOC_INDEX = "voc_index"
+    PM25 = "pm25"
+    PM10 = "pm10"
+    SOIL_MOISTURE = "soil_moisture"
+    WATER_LEAK = "water_leak"
+    SMOKE = "smoke"
+    CARBON_MONOXIDE = "carbon_monoxide"
+    GAS = "gas"
+    BATTERY_LOW = "battery_low"
+    TAMPER = "tamper"
     ILLUMINANCE = "illuminance"
     BATTERY = "battery"
     LINK_QUALITY = "link_quality"
@@ -154,6 +166,30 @@ class Pressure(NumericSensor):
     type: Literal[CapabilityType.PRESSURE] = CapabilityType.PRESSURE
 
 
+class CO2(NumericSensor):
+    type: Literal[CapabilityType.CO2] = CapabilityType.CO2
+
+
+class VOC(NumericSensor):
+    type: Literal[CapabilityType.VOC] = CapabilityType.VOC
+
+
+class VOCIndex(NumericSensor):
+    type: Literal[CapabilityType.VOC_INDEX] = CapabilityType.VOC_INDEX
+
+
+class PM25(NumericSensor):
+    type: Literal[CapabilityType.PM25] = CapabilityType.PM25
+
+
+class PM10(NumericSensor):
+    type: Literal[CapabilityType.PM10] = CapabilityType.PM10
+
+
+class SoilMoisture(NumericSensor):
+    type: Literal[CapabilityType.SOIL_MOISTURE] = CapabilityType.SOIL_MOISTURE
+
+
 class Illuminance(NumericSensor):
     type: Literal[CapabilityType.ILLUMINANCE] = CapabilityType.ILLUMINANCE
 
@@ -227,6 +263,30 @@ class Contact(BinarySensor):
         # open/alarm state), so the raw boolean already means "closed".
         raw = self._raw(self.key)
         return raw if isinstance(raw, bool) else None
+
+
+class WaterLeak(BinarySensor):
+    type: Literal[CapabilityType.WATER_LEAK] = CapabilityType.WATER_LEAK
+
+
+class Smoke(BinarySensor):
+    type: Literal[CapabilityType.SMOKE] = CapabilityType.SMOKE
+
+
+class CarbonMonoxide(BinarySensor):
+    type: Literal[CapabilityType.CARBON_MONOXIDE] = CapabilityType.CARBON_MONOXIDE
+
+
+class Gas(BinarySensor):
+    type: Literal[CapabilityType.GAS] = CapabilityType.GAS
+
+
+class BatteryLow(BinarySensor):
+    type: Literal[CapabilityType.BATTERY_LOW] = CapabilityType.BATTERY_LOW
+
+
+class Tamper(BinarySensor):
+    type: Literal[CapabilityType.TAMPER] = CapabilityType.TAMPER
 
 
 class Switch(Capability):
@@ -627,16 +687,36 @@ class RawFeature(Capability):
         return value
 
 
-type AnyCapability = Annotated[
+type _NumericSensors = (
     Temperature
     | Humidity
     | Pressure
     | Illuminance
     | Battery
     | LinkQuality
-    | Occupancy
+    | CO2
+    | VOC
+    | VOCIndex
+    | PM25
+    | PM10
+    | SoilMoisture
+)
+type _BinarySensors = (
+    Occupancy
     | Presence
     | Contact
+    | WaterLeak
+    | Smoke
+    | CarbonMonoxide
+    | Gas
+    | BatteryLow
+    | Tamper
+)
+
+
+type AnyCapability = Annotated[
+    _NumericSensors
+    | _BinarySensors
     | Switch
     | Light
     | Climate
@@ -707,18 +787,26 @@ def _shared_light(lights: Sequence[Light]) -> Light:
     )
 
 
-type _NumericSensors = (
-    Temperature | Humidity | Pressure | Illuminance | Battery | LinkQuality
-)
-
 _NUMERIC_SENSORS: Mapping[str, type[_NumericSensors]] = {
+    "co2": CO2,
+    "voc": VOC,
+    "voc_index": VOCIndex,
+    "pm25": PM25,
+    "pm10": PM10,
+    "soil_moisture": SoilMoisture,
     "temperature": Temperature,
     "humidity": Humidity,
     "pressure": Pressure,
     "battery": Battery,
     "linkquality": LinkQuality,
 }
-_BINARY_SENSORS: Mapping[str, type[Occupancy | Presence | Contact]] = {
+_BINARY_SENSORS: Mapping[str, type[_BinarySensors]] = {
+    "water_leak": WaterLeak,
+    "smoke": Smoke,
+    "carbon_monoxide": CarbonMonoxide,
+    "gas": Gas,
+    "battery_low": BatteryLow,
+    "tamper": Tamper,
     "occupancy": Occupancy,
     "presence": Presence,
     "contact": Contact,

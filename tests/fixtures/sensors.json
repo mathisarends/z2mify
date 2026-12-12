@@ -1,0 +1,43 @@
+[
+  {
+    "ieee_address": "0x00000000000000b1",
+    "friendly_name": "office/air",
+    "type": "Router",
+    "definition": {
+      "exposes": [
+        {"type": "numeric", "name": "co2", "property": "co2", "access": 1, "unit": "ppm"},
+        {"type": "numeric", "name": "voc", "property": "voc", "access": 1, "unit": "ppb"},
+        {"type": "numeric", "name": "voc_index", "property": "voc_index", "access": 1},
+        {"type": "numeric", "name": "pm25", "property": "pm25", "access": 1, "unit": "µg/m³"},
+        {"type": "numeric", "name": "pm10", "property": "pm10", "access": 1, "unit": "µg/m³"},
+        {"type": "numeric", "name": "temperature", "property": "temperature", "access": 1, "unit": "°C"},
+        {"type": "numeric", "name": "humidity", "property": "humidity", "access": 1, "unit": "%"}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x00000000000000b2",
+    "friendly_name": "office/plant",
+    "type": "EndDevice",
+    "definition": {
+      "exposes": [
+        {"type": "numeric", "name": "soil_moisture", "property": "moisture", "access": 1, "unit": "%", "value_min": 0, "value_max": 100},
+        {"type": "binary", "name": "battery_low", "property": "battery_low", "access": 1, "value_on": true, "value_off": false}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x00000000000000b3",
+    "friendly_name": "basement/alerts",
+    "type": "EndDevice",
+    "definition": {
+      "exposes": [
+        {"type": "binary", "name": "water_leak", "property": "water_leak", "access": 1, "value_on": true, "value_off": false},
+        {"type": "binary", "name": "smoke", "property": "smoke", "access": 1, "value_on": true, "value_off": false},
+        {"type": "binary", "name": "carbon_monoxide", "property": "carbon_monoxide", "access": 1, "value_on": true, "value_off": false},
+        {"type": "binary", "name": "gas", "property": "gas", "access": 1, "value_on": true, "value_off": false},
+        {"type": "binary", "name": "tamper", "property": "tamper", "access": 1, "value_on": 1, "value_off": 0}
+      ]
+    }
+  }
+]

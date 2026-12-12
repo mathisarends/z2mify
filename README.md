@@ -127,6 +127,13 @@ Capabilities are attributes in snake_case. Reading one a device lacks raises
 | `Temperature` | `temperature` | `float` °C | read |
 | `Humidity` | `humidity` | `float` % | read |
 | `Pressure` | `pressure` | `float` hPa | read |
+| `CO2` | `co2` | `float`, CO₂ | read |
+| `VOC` / `VOCIndex` | `voc` / `voc_index` | `float`, concentration / index | read |
+| `PM25` / `PM10` | `pm25` / `pm10` | `float`, particulate matter | read |
+| `SoilMoisture` | `soil_moisture` | `float`, soil moisture | read |
+| `WaterLeak` / `Smoke` | `water_leak` / `smoke` | `bool` | read |
+| `CarbonMonoxide` / `Gas` | `carbon_monoxide` / `gas` | `bool`, alarm flags | read |
+| `BatteryLow` / `Tamper` | `battery_low` / `tamper` | `bool` | read |
 | `Occupancy` | `occupancy` | `bool`, motion (PIR) | read |
 | `Presence` | `presence` | `bool`, presence (mmWave radar) | read |
 | `Illuminance` | `illuminance` | `float` lx | read |
@@ -137,6 +144,11 @@ Capabilities are attributes in snake_case. Reading one a device lacks raises
 | `Light` | `light` / `lights` | `LightState` | read/write |
 | `Climate` | `climate` / `climates` | `ClimateState` | per property |
 | `PowerMeter` | `power_meter` | `PowerReading` (W, kWh, V, A) | read |
+
+Air quality readings are independent. For instance, use
+`z2m.devices.with_capability(CO2).with_capability(Humidity)` to find devices
+that report both. Check each sensor's `unit` before comparing readings.
+Numeric gas concentrations remain available via `device.feature(key)`.
 
 Every capability has a `type` (`CapabilityType.TEMPERATURE`, …), and
 `AnyCapability` is their discriminated union. Zigbee2MQTT's raw exposes are

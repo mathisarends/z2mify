@@ -19,6 +19,10 @@ All notable changes to this project are documented here. The format follows
   repeats. Update exhaustive matches to handle the new event. Retained
   replays do not emit actions. `FakeZ2M` excludes transient action fields
   from subsequent cached reports.
+- Typed air and soil measurements (`CO2`, `VOC`, `VOCIndex`, `PM25`, `PM10`,
+  `SoilMoisture`) and binary indicators (`WaterLeak`, `Smoke`, `CarbonMonoxide`,
+  `Gas`, `BatteryLow`, `Tamper`). For these properties, replace `RawFeature`
+  change filters with the new classes. The generic property API is unchanged.
 
 ### Fixed
 
