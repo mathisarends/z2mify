@@ -46,6 +46,7 @@ from .errors import (
     Z2MError,
 )
 from .events import (
+    Action,
     AnyEvent,
     AvailabilityChanged,
     BridgeStateChanged,
@@ -84,6 +85,7 @@ from .rooms import RoomResolver
 __all__ = [
     "Z2M",
     "Access",
+    "Action",
     "AnyCapability",
     "AnyEvent",
     "AvailabilityChanged",
