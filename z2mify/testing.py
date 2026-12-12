@@ -23,7 +23,7 @@ from typing import Any
 
 from z2mify.client import Z2M
 from z2mify.errors import ConnectionFailed
-from z2mify.exposes import Access
+from z2mify.exposes import Access, keyed, parse_exposes
 from z2mify.transport import Message, Session, Transport
 
 type Payload = dict[str, Any]
@@ -63,8 +63,8 @@ class FakeZ2M(Transport):
         self._publish_registry = publish_registry
         if publish_registry:
             self._publish_bridge_state(online=True)
-            self._publish_devices()
-            self._publish_groups()
+        self._publish_devices()
+        self._publish_groups()
 
     def client(self, **options: Any) -> Z2M:
         """A `Z2M` connected to this fake, with short timeouts for tests."""
@@ -163,8 +163,9 @@ class FakeZ2M(Transport):
             topic, _encode(state if self._cache_state else payload), retain=retain
         )
         # Zigbee2MQTT excludes transient action fields from its state cache.
+        actions = self._action_keys.get(name, set())
         for key in payload:
-            if key == "action" or key.startswith("action_"):
+            if key == "action" or key.startswith("action_") or key in actions:
                 state.pop(key, None)
         await self.settle()
 
@@ -265,6 +266,11 @@ class FakeZ2M(Transport):
         self.publish(f"{self.base_topic}/bridge/state", _encode(payload), retain=True)
 
     def _publish_devices(self) -> None:
+        self._action_keys = {
+            name: _advertised_actions(device)
+            for device in self._devices
+            if isinstance(name := device.get("friendly_name"), str)
+        }
         if self._publish_registry:
             self.publish(
                 f"{self.base_topic}/bridge/devices", _encode(self._devices), retain=True
@@ -381,7 +387,7 @@ def switch(*, endpoint: str | None = None) -> Payload:
     return {"type": "switch", "features": [state]}
 
 
-def light(  # smelt: ignore[VIS001] -- expose builder for consumer tests
+def light(
     *,
     brightness: bool = True,
     color_temp: tuple[int, int] | None = (153, 500),
@@ -428,6 +434,24 @@ def light(  # smelt: ignore[VIS001] -- expose builder for consumer tests
             }
         )
     return {"type": "light", "features": features}
+
+
+def _advertised_actions(device: Payload) -> set[str]:
+    match device:
+        case {"definition": {"exposes": list() as exposes}}:
+            try:
+                roots = parse_exposes(exposes)
+            except ValueError:
+                # Malformed test fixtures must still reach the client for validation.
+                return set()
+            return {
+                feature.key
+                for root in roots
+                for feature in keyed(root)
+                if feature.name == "action" and feature.key is not None
+            }
+        case _:
+            return set()
 
 
 def _topic_matches(topic_filter: str, topic: str) -> bool:

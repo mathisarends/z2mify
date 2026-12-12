@@ -451,6 +451,10 @@ def _member_capabilities(
     key = str(endpoint)
     name = device._endpoint_names.get(key, key)
     specific = tuple(c for c in device.capabilities if c.endpoint in (key, name))
-    if specific:
-        return specific
-    return tuple(c for c in device.capabilities if c.endpoint is None)
+    # An endpoint overrides only controls of the same kind, even when read-only.
+    overridden = {c.type for c in specific}
+    return specific + tuple(
+        c
+        for c in device.capabilities
+        if c.endpoint is None and c.type not in overridden
+    )

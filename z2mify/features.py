@@ -11,7 +11,6 @@ from z2mify.exposes import (
     Expose,
     ListExpose,
     NumericExpose,
-    is_declared_toggle,
     validate_write,
 )
 from z2mify.live import LiveEntity, expect_reported
@@ -85,6 +84,5 @@ class Feature(BaseModel):
         if confirm and not expose.published:
             raise ValueError(f"{self.key!r} does not publish state for confirmation")
         payload = {self.key: value}
-        toggled = (self.key,) if is_declared_toggle(expose, value) else ()
-        expect = expect_reported(payload, toggled=toggled)
+        expect = {self.key: expect_reported(value, expose)}
         await self._live.send(payload, expect=expect, confirm=confirm)

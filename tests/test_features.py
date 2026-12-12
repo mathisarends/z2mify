@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 
 import pytest
@@ -14,7 +15,7 @@ from z2mify import (
     Temperature,
     Z2MError,
 )
-from z2mify.testing import FakeZ2M, numeric
+from z2mify.testing import FakeZ2M, binary, numeric
 
 LAMP = "wohnzimmer/stehlampe"
 
@@ -65,6 +66,44 @@ async def test_features_cover_typed_and_raw_properties(
         "color",
         "power_on_behavior",
     }
+
+
+@pytest.mark.parametrize("reported", [500, "warmest"])
+async def test_numeric_preset_confirmation(
+    bridge_devices: list[dict[str, Any]], reported: int | str
+) -> None:
+    fake = FakeZ2M(devices=bridge_devices, respond_to_commands=False)
+    async with fake.client() as client, asyncio.TaskGroup() as tasks:
+        feature = client.device(LAMP).feature("color_temp")
+        confirmation = tasks.create_task(feature.set("warmest", confirm=True))
+        await fake.settle()
+        await fake.report(LAMP, {"color_temp": 150})
+        assert not confirmation.done()
+        await fake.report(LAMP, {"color_temp": reported})
+        async with asyncio.timeout(1):
+            await confirmation
+    assert fake.commands == [(LAMP, "set", {"color_temp": "warmest"})]
+
+
+@pytest.mark.parametrize(
+    ("wanted", "wrong"), [(True, 1), (False, 0), (1, True), (0, False)]
+)
+async def test_confirmation_distinguishes_booleans_from_numbers(
+    *, wanted: bool | int, wrong: bool | int
+) -> None:
+    fake = FakeZ2M(respond_to_commands=False)
+    fake.add_device(
+        "relay", exposes=[binary("enabled", value_on=wanted, value_off="off", access=3)]
+    )
+    async with fake.client() as client, asyncio.TaskGroup() as tasks:
+        feature = client.device("relay").feature("enabled")
+        confirmation = tasks.create_task(feature.set(wanted, confirm=True))
+        await fake.settle()
+        await fake.report("relay", {"enabled": wrong})
+        assert not confirmation.done()
+        await fake.report("relay", {"enabled": wanted})
+        async with asyncio.timeout(1):
+            await confirmation
 
 
 async def test_feature_follows_renames_and_detaches_on_removal() -> None:
