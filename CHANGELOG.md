@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `Device.exposes`, `features`, `feature(key)`, `has_feature(key)` and
+  `devices.with_feature(key)` for advertised MQTT properties. Live `Feature`
+  handles support validated writes, targeted refreshes and metadata inspection.
+- `feature=` on streams and callbacks selects reports containing a payload key.
+
+### Fixed
+
+- Device refreshes now request composite properties only at their outer key.
+  Numeric writes check declared steps and reject non-finite numbers. Binary
+  writes distinguish booleans from numeric values.
+
 ## [0.6.0] - 2026-12-12
 
 ### Added

@@ -220,6 +220,7 @@ class Z2M(Commander):
         device: str | Device | None = None,
         room: str | None = None,
         group: str | Group | None = None,
+        feature: str | None = None,
         event: type[Event] | tuple[type[Event], ...] | None = None,
         include_unchanged: bool = False,
         maxsize: int = 1000,
@@ -230,7 +231,8 @@ class Z2M(Commander):
         them) or event classes. All filters combine with AND. A
         `ValueChanged` whose value did not change is skipped unless the
         deprecated `include_unchanged` is set; `StateReported` covers every
-        message.
+        message. `feature=` selects reports containing that MQTT property,
+        including repeated values.
         """
         if include_unchanged:
             warnings.warn(_INCLUDE_UNCHANGED_DEPRECATED, DeprecationWarning, 2)
@@ -239,6 +241,7 @@ class Z2M(Commander):
             device=device,
             room=room,
             group=group,
+            feature=feature,
             event=event,
             include_unchanged=include_unchanged,
         )
@@ -252,6 +255,7 @@ class Z2M(Commander):
         device: str | Device | None = None,
         room: str | None = None,
         group: str | Group | None = None,
+        feature: str | None = None,
         include_unchanged: bool = False,
     ) -> Callable[[], None]:
         """Call `handler` (sync or async) for matching events.
@@ -269,6 +273,7 @@ class Z2M(Commander):
             device=device,
             room=room,
             group=group,
+            feature=feature,
             include_unchanged=include_unchanged,
         )
         return self._bus.subscribe(event_filter, handler)

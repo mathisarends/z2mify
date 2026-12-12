@@ -76,6 +76,7 @@ from .exposes import (
     TextExpose,
     UnknownExpose,
 )
+from .features import Feature
 from .rooms import RoomResolver
 
 __all__ = [
@@ -115,6 +116,7 @@ __all__ = [
     "Expose",
     "ExposeType",
     "ExposedFeature",
+    "Feature",
     "Group",
     "GroupMember",
     "Humidity",

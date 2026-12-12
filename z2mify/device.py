@@ -8,6 +8,7 @@ from collections.abc import (
 )
 from datetime import datetime
 from enum import StrEnum
+from functools import cached_property
 from typing import Annotated, Any, overload
 
 from pydantic import (
@@ -38,7 +39,8 @@ from z2mify.capabilities import (
     find_default,
 )
 from z2mify.errors import CapabilityNotSupported
-from z2mify.exposes import BinaryExpose, Expose, validate_write
+from z2mify.exposes import Expose, is_declared_toggle, keyed, validate_write
+from z2mify.features import Feature
 from z2mify.live import LiveEntity, expect_reported
 
 
@@ -199,9 +201,23 @@ class Device(_Controllable):
     interview_completed: bool = True
     disabled: bool = False
     raw_features: tuple[RawFeature, ...] = ()
+    exposes: tuple[Expose, ...] = ()
 
     _endpoint_names: dict[str, str] = PrivateAttr(default_factory=dict)
-    _exposes: dict[str, Expose] = PrivateAttr(default_factory=dict)
+
+    @property
+    def features(self) -> dict[str, Feature]:
+        """All advertised top-level payload properties, keyed as sent over MQTT."""
+        return {key: self.feature(key) for key in self._exposes}
+
+    def has_feature(self, key: str) -> bool:
+        return key in self._exposes
+
+    def feature(self, key: str) -> Feature:
+        expose = self._exposes.get(key)
+        if expose is None:
+            raise CapabilityNotSupported(f"{self.name!r} has no property {key!r}")
+        return Feature(expose=expose).bound(self._live)
 
     @property
     def is_coordinator(self) -> bool:
@@ -276,6 +292,10 @@ class Device(_Controllable):
         """
         await self._live.request([k for k, e in self._exposes.items() if e.gettable])
 
+    @cached_property
+    def _exposes(self) -> dict[str, Expose]:
+        return {e.key: e for root in self.exposes for e in keyed(root) if e.key}
+
     def _validate(self, payload: Mapping[str, JsonValue]) -> None:
         for key, value in payload.items():
             expose = self._exposes.get(key)
@@ -286,7 +306,7 @@ class Device(_Controllable):
         return {
             key
             for key, value in payload.items()
-            if _is_declared_toggle(self._exposes.get(key), value)
+            if is_declared_toggle(self._exposes.get(key), value)
         }
 
     def _all_capabilities(self) -> Iterable[Capability]:
@@ -297,14 +317,6 @@ class Device(_Controllable):
 def identifies(identifier: str, device: Device) -> bool:
     """Whether `identifier` is the device's friendly name or IEEE address."""
     return identifier == device.name or normalize_ieee(identifier) == device.ieee
-
-
-def _is_declared_toggle(expose: Expose | None, value: JsonValue) -> bool:
-    match expose:
-        case BinaryExpose(value_toggle=toggle) if toggle is not None:
-            return bool(value == toggle)
-        case _:
-            return False
 
 
 class GroupMember(BaseModel):
@@ -371,6 +383,13 @@ class DeviceCollection(Sequence[Device]):
                 (include_unusable or d.usable)
                 and any(isinstance(c, kind) for c in d._all_capabilities())
             )
+        )
+
+    def with_feature(
+        self, key: str, *, include_unusable: bool = False
+    ) -> "DeviceCollection":
+        return self.filter(
+            lambda d: (include_unusable or d.usable) and d.has_feature(key)
         )
 
     def in_room(self, room: str) -> "DeviceCollection":

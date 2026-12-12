@@ -39,7 +39,7 @@ from z2mify.events import (
     StateReported,
     ValueChanged,
 )
-from z2mify.exposes import Expose, flatten
+from z2mify.exposes import Expose
 from z2mify.live import Commander, LiveEntity, parse_availability
 from z2mify.rooms import RoomResolver, resolve_room
 
@@ -364,15 +364,13 @@ class Registry:
             disabled=parsed.disabled,
             capabilities=tuple(c.bound(live) for c in capabilities),
             raw_features=tuple(r.bound(live) for r in raw),
+            exposes=tuple(definition.exposes),
         )
         device._live = live
         device._endpoint_names = {
             key: endpoint.name
             for key, endpoint in parsed.endpoints.items()
             if endpoint.name is not None
-        }
-        device._exposes = {
-            e.key: e for expose in definition.exposes for e in flatten(expose) if e.key
         }
         room = resolve_room(device, self._rooms)
         return device.model_copy(update={"room": room}) if room else device
