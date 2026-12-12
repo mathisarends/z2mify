@@ -342,7 +342,7 @@ def numeric(
     return expose
 
 
-def binary(  # smelt: ignore[VIS001] -- expose builder for consumer tests
+def binary(
     name: str, *, value_on: Any = True, value_off: Any = False, access: int = _READ
 ) -> Payload:
     """A binary expose, e.g. `binary("occupancy")`."""

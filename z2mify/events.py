@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from types import TracebackType
-from typing import Annotated, Any, Literal, Protocol, Self
+from typing import Annotated, Any, Literal, Protocol, Self, overload
 
 from pydantic import (
     BaseModel,
@@ -25,9 +25,13 @@ from pydantic import (
 
 from z2mify.capabilities import (
     AnyCapability,
+    Battery,
+    BinarySensor,
     Capability,
     Light,
     LightState,
+    LinkQuality,
+    NumericSensor,
     PowerMeter,
     PowerReading,
 )
@@ -117,7 +121,8 @@ class _Valued[T](Protocol):
 
 
 # An alias, because inside an event class `type` names the discriminator field.
-type _ValueKind[T] = type[_Valued[T]]
+type _Kind[C] = type[C]
+type _Sensor = BinarySensor | NumericSensor
 
 
 class StateReported(_DeviceEvent):
@@ -138,7 +143,38 @@ class StateReported(_DeviceEvent):
     retained: bool = False
     """From a retained message the broker replayed on (re)connect: possibly old."""
 
-    def value[T](self, kind: _ValueKind[T], endpoint: str | None = None) -> T | None:
+    def contains(self, kind: _Kind[_Sensor], endpoint: str | None = None) -> bool:
+        """Whether this sensor's key is present, even with an invalid value."""
+        return self._reported_sensor(kind, endpoint) is not None
+
+    @overload
+    def reading(
+        self, kind: _Kind[BinarySensor], endpoint: str | None = None
+    ) -> bool | None: ...
+    @overload
+    def reading(
+        self, kind: _Kind[Battery | LinkQuality], endpoint: str | None = None
+    ) -> int | None: ...
+    @overload
+    def reading(
+        self, kind: _Kind[NumericSensor], endpoint: str | None = None
+    ) -> int | float | None: ...
+    def reading(
+        self, kind: _Kind[_Sensor], endpoint: str | None = None
+    ) -> bool | int | float | None:
+        """The binary or numeric sensor reading in this payload, including repeats.
+
+        Returns `None` for missing or invalid readings. Use `contains` to tell
+        whether the key was present.
+        """
+        sensor = self._reported_sensor(kind, endpoint)
+        if sensor is None:
+            return None
+        return self._snapshot(sensor, self.payload).value
+
+    def value[T](
+        self, kind: _Kind[_Valued[T]], endpoint: str | None = None
+    ) -> T | None:
         """The typed value of the device's `kind` capability after this message.
 
         `None` when the device has no such capability or no value for it yet.
@@ -148,12 +184,24 @@ class StateReported(_DeviceEvent):
         capability_kind: type[Capability] = kind
         if not self.device.has(capability_kind, endpoint):
             return None
-        # Read the values of this message, not the device's current ones.
-        snapshot = LiveEntity(self.device.name)
-        snapshot.values.update(self.device_state.raw)
-        capability = self.device.get(capability_kind, endpoint).model_copy()
-        value: T = capability.bound(snapshot).value
+        capability = self.device.get(capability_kind, endpoint)
+        value: T = self._snapshot(capability, self.device_state.raw).value
         return value
+
+    def _reported_sensor(
+        self, kind: _Kind[_Sensor], endpoint: str | None
+    ) -> _Sensor | None:
+        if not issubclass(kind, BinarySensor | NumericSensor):
+            raise TypeError(f"Expected a binary or numeric sensor class, got {kind!r}")
+        if not self.device.has(kind, endpoint):
+            return None
+        sensor = self.device.get(kind, endpoint)
+        return sensor if sensor.key in self.payload else None
+
+    def _snapshot[C: Capability](self, capability: C, raw: dict[str, JsonValue]) -> C:
+        snapshot = LiveEntity(self.device.name)
+        snapshot.values.update(raw)
+        return capability.model_copy().bound(snapshot)
 
 
 class ValueChanged[T](_DeviceEvent):

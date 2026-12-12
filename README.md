@@ -193,17 +193,26 @@ changed, like an occupancy sensor that repeats `true` for each movement:
 
 ```python
 async for report in z2m.events(StateReported, device="hall/motion"):
-    if report.retained or "occupancy" not in report.payload:
+    if report.retained or not report.reading(Occupancy):
         continue
-    if report.value(Occupancy) and (report.value(Illuminance) or 0) < 30:
+    if (report.value(Illuminance) or 0) < 30:
         await z2m.group("hall").light.turn_on()
 ```
 
-`report.value(kind)` is the typed value after that message, `None` if the
-device lacks the capability. `report.changed` names the capabilities the
-message changed (`"occupancy"`, `"switch_left"`). Zigbee2MQTT publishes the
-device's whole cached state by default (`advanced.cache_state`), so `payload`
-usually repeats older values too.
+- `report.reading(kind, endpoint=None)` decodes a binary or numeric sensor
+  from this message's `payload`, using its exposed key and values. It returns
+  `None` if the reading is absent or invalid. `report.contains(kind, endpoint=None)`
+  checks for the key, so it stays true even for an invalid value such as `null`.
+- `report.value(kind, endpoint=None)` reads the merged state just after this
+  message. A message with only a light level can still have a previous
+  `value(Occupancy)`, while `reading(Occupancy)` is `None`.
+- `report.changed` names the capabilities whose values changed. A repeated
+  `occupancy: true` gives `reading(Occupancy) is True` again without adding
+  `"occupancy"` to `changed`.
+
+Zigbee2MQTT publishes the device's whole cached state by default
+(`advanced.cache_state`). Even a reading in the payload can be an older
+measurement.
 
 `StateReported`, `ValueChanged` and `AvailabilityChanged` carry `retained`. It is `True` when
 the broker replayed a retained message, as it does on every (re)connect, so the

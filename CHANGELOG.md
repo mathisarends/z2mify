@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `StateReported.reading(kind, endpoint)` decodes a binary or numeric sensor
+  from a single message, including repeated values. `contains(kind, endpoint)`
+  distinguishes a missing key from an invalid reading.
+
 ## [0.4.0] - 2026-12-09
 
 ### Added
