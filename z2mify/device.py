@@ -21,11 +21,18 @@ from pydantic import (
 )
 
 from z2mify.capabilities import (
+    CO2,
+    PM10,
+    PM25,
+    VOC,
     AnyCapability,
     Battery,
+    BatteryLow,
     Capability,
+    CarbonMonoxide,
     Climate,
     Contact,
+    Gas,
     Humidity,
     Illuminance,
     Light,
@@ -35,8 +42,13 @@ from z2mify.capabilities import (
     Presence,
     Pressure,
     RawFeature,
+    Smoke,
+    SoilMoisture,
     Switch,
+    Tamper,
     Temperature,
+    VOCIndex,
+    WaterLeak,
     find_default,
 )
 from z2mify.errors import CapabilityNotSupported
@@ -256,6 +268,54 @@ class Device(_Controllable):
     @property
     def pressure(self) -> Pressure:
         return self.get(Pressure)
+
+    @property
+    def co2(self) -> CO2:
+        return self.get(CO2)
+
+    @property
+    def voc(self) -> VOC:
+        return self.get(VOC)
+
+    @property
+    def voc_index(self) -> VOCIndex:
+        return self.get(VOCIndex)
+
+    @property
+    def pm25(self) -> PM25:
+        return self.get(PM25)
+
+    @property
+    def pm10(self) -> PM10:
+        return self.get(PM10)
+
+    @property
+    def soil_moisture(self) -> SoilMoisture:
+        return self.get(SoilMoisture)
+
+    @property
+    def water_leak(self) -> WaterLeak:
+        return self.get(WaterLeak)
+
+    @property
+    def smoke(self) -> Smoke:
+        return self.get(Smoke)
+
+    @property
+    def carbon_monoxide(self) -> CarbonMonoxide:
+        return self.get(CarbonMonoxide)
+
+    @property
+    def gas(self) -> Gas:
+        return self.get(Gas)
+
+    @property
+    def battery_low(self) -> BatteryLow:
+        return self.get(BatteryLow)
+
+    @property
+    def tamper(self) -> Tamper:
+        return self.get(Tamper)
 
     @property
     def occupancy(self) -> Occupancy:
