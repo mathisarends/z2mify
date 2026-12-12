@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from datetime import timedelta
-from typing import Any, assert_never
+from typing import Any, assert_never, assert_type
 
 import pytest
 from pydantic import TypeAdapter
@@ -10,10 +10,12 @@ from tests.conftest import AT
 from z2mify import (
     AnyEvent,
     AvailabilityChanged,
+    Battery,
     BridgeStateChanged,
     ConnectionLost,
     ConnectionRestored,
     Contact,
+    Decoder,
     DeviceAdded,
     DeviceRemoved,
     DeviceRenamed,
@@ -29,7 +31,7 @@ from z2mify import (
     Temperature,
     ValueChanged,
 )
-from z2mify.testing import FakeZ2M, numeric
+from z2mify.testing import FakeZ2M, binary, numeric
 
 KLIMA = "arbeitszimmer/klima"
 MOTION = "arbeitszimmer/bewegung"
@@ -111,6 +113,113 @@ async def test_reports_each_message_whole_before_its_value_changes(
     assert isinstance(repeat, StateReported)
     assert repeat.changed == ()
     assert repeat.value(Illuminance) == 40.0
+
+
+async def test_readings_distinguish_partial_and_repeated_reports(fake: FakeZ2M) -> None:
+    decoder = Decoder()
+    (registry,) = fake.retained("zigbee2mqtt/bridge/devices")
+    decoder.feed(registry.topic, registry.payload, at=AT)
+    topic = f"zigbee2mqtt/{MOTION}"
+    decoded = []
+    async with fake.client() as z2m:
+        stream = z2m.events(StateReported, device=MOTION)
+        for payload in (
+            b'{"occupancy":true}',
+            b'{"illuminance":70}',
+            b'{"occupancy":true}',
+            b'{"occupancy":false}',
+        ):
+            fake.publish(topic, payload)
+            report, *_ = decoder.feed(topic, payload, at=AT)
+            assert isinstance(report, StateReported)
+            decoded.append(report)
+        await fake.settle()
+
+    queued = [r async for r in stream if isinstance(r, StateReported)]
+    assert (
+        _readings(queued)
+        == _readings(decoded)
+        == [
+            (True, True, True, ("occupancy",)),
+            (None, False, True, ("illuminance",)),
+            (True, True, True, ()),
+            (False, True, False, ("occupancy",)),
+        ]
+    )
+    assert queued[1].reading(Illuminance) == 70.0
+    assert queued[2].reading(Illuminance) is None
+    assert queued[2].value(Illuminance) == 70.0
+    assert queued[0].device.occupancy.value is False
+
+
+def _readings(
+    reports: list[StateReported],
+) -> list[tuple[bool | None, bool, bool | None, tuple[str, ...]]]:
+    return [
+        (r.reading(Occupancy), r.contains(Occupancy), r.value(Occupancy), r.changed)
+        for r in reports
+    ]
+
+
+async def test_readings_use_the_exposed_keys_endpoints_and_values() -> None:
+    fake = FakeZ2M()
+    motion = binary("occupancy", value_on="ON", value_off="OFF")
+    fake.add_device(
+        MOTION,
+        exposes=[
+            {**motion, "property": "near", "endpoint": "left"},
+            {**motion, "property": "far", "endpoint": "right"},
+            {**numeric("illuminance", endpoint="left"), "property": "lux"},
+            numeric("battery"),
+        ],
+    )
+    async with fake.client() as z2m:
+        stream = z2m.events(StateReported)
+        await fake.report(
+            MOTION, {"near": "ON", "far": "OFF", "lux": 0, "battery": 42.2}
+        )
+    (report,) = [e async for e in stream if isinstance(e, StateReported)]
+    restored = StateReported.model_validate_json(report.model_dump_json())
+    assert not restored.contains(Occupancy)
+    assert restored.reading(Occupancy) is None
+    assert restored.contains(Occupancy, "left")
+    assert restored.reading(Occupancy, "left") is True
+    assert restored.reading(Occupancy, "right") is False
+    assert restored.reading(Illuminance, "left") == 0.0
+    assert restored.reading(Illuminance, "right") is None
+    battery = restored.reading(Battery)
+    assert_type(battery, int | None)
+    assert battery == 42
+
+
+async def test_reading_decodes_the_payload_independently_of_device_state(
+    fake: FakeZ2M,
+) -> None:
+    async with fake.client() as z2m:
+        await fake.report(DOOR, {"contact": False})
+        report = StateReported(
+            at=AT, device=z2m.device(DOOR), payload={"contact": True}
+        )
+
+    assert report.reading(Contact) is True
+    assert report.value(Contact) is False
+
+
+async def test_readings_distinguish_invalid_values_from_missing_keys(
+    fake: FakeZ2M,
+) -> None:
+    async with fake.client() as z2m:
+        stream = z2m.events(StateReported, device=MOTION)
+        await fake.report(MOTION, {"occupancy": None, "illuminance": False})
+    (report,) = [e async for e in stream if isinstance(e, StateReported)]
+    assert report.contains(Occupancy)
+    assert report.reading(Occupancy) is None
+    assert report.contains(Illuminance)
+    assert report.reading(Illuminance) is None
+    assert not report.contains(Battery)
+    assert report.reading(Battery) is None
+    assert not report.contains(Contact)
+    assert report.reading(Contact) is None
 
 
 async def test_reported_values_are_the_ones_of_that_message(fake: FakeZ2M) -> None:
