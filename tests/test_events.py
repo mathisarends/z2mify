@@ -205,6 +205,44 @@ async def test_reading_decodes_the_payload_independently_of_device_state(
     assert report.value(Contact) is False
 
 
+async def test_partial_reports_keep_the_original_value_time() -> None:
+    broker = FakeZ2M(cache_state=False)
+    broker.add_device(MOTION, exposes=[binary("occupancy"), numeric("illuminance")])
+    later = AT + timedelta(seconds=10)
+    async with broker.client(clock=lambda: later) as client:
+        stream = client.events(StateReported)
+        await broker.report(MOTION, {"occupancy": True, "last_seen": AT.isoformat()})
+        await broker.report(MOTION, {"illuminance": 42})
+        async with asyncio.timeout(1):
+            await anext(stream)
+            report = await anext(stream)
+        assert isinstance(report, StateReported)
+        assert report.reading(Occupancy) is None
+        assert report.value(Occupancy) is True
+        assert report.value_updated_at(Occupancy) == AT
+        assert report.value_updated_at(Illuminance) == later
+        assert report.value_updated_at(Battery) is None
+
+
+@pytest.mark.parametrize(
+    ("on", "off", "raw", "expected"),
+    [
+        (True, False, 1, None),
+        (True, False, 0, None),
+        (1, 0, True, None),
+        (1, 0, 1, True),
+    ],
+)
+async def test_binary_readings_respect_declared_json_values(
+    *, on: bool | int, off: bool | int, raw: bool | int, expected: bool | None
+) -> None:
+    broker = FakeZ2M()
+    broker.add_device(MOTION, exposes=[binary("occupancy", value_on=on, value_off=off)])
+    async with broker.client() as client:
+        await broker.report(MOTION, {"occupancy": raw})
+        assert client.device(MOTION).occupancy.value is expected
+
+
 async def test_readings_distinguish_invalid_values_from_missing_keys(
     fake: FakeZ2M,
 ) -> None:

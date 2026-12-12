@@ -46,9 +46,11 @@ class FakeZ2M(Transport):
         groups: Iterable[Payload] = (),
         publish_registry: bool = True,
         respond_to_commands: bool = True,
+        cache_state: bool = True,
     ) -> None:
         self.base_topic = base_topic
         self.respond_to_commands = respond_to_commands
+        self._cache_state = cache_state
         self.online = True
         """When false, new connections fail with `ConnectionFailed`."""
         self.commands: list[tuple[str, str, Payload]] = []
@@ -157,7 +159,9 @@ class FakeZ2M(Transport):
         state = self._states.setdefault(name, {})
         state.update(payload)
         topic = f"{self.base_topic}/{name}"
-        self.publish(topic, _encode(state), retain=retain)
+        self.publish(
+            topic, _encode(state if self._cache_state else payload), retain=retain
+        )
         await self.settle()
 
     async def set_availability(self, name: str, *, online: bool) -> None:

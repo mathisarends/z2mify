@@ -207,6 +207,10 @@ async for report in z2m.events(StateReported, device="hall/motion"):
 - `report.value(kind, endpoint=None)` reads the merged state just after this
   message. A message with only a light level can still have a previous
   `value(Occupancy)`, while `reading(Occupancy)` is `None`.
+- `report.value_updated_at(kind, endpoint=None)` gives the timestamp of that
+  sensor's last report in the snapshot. It uses the message's `last_seen`
+  when available and otherwise the reception time. Replayed or cached values
+  may have been measured much earlier.
 - `report.changed` names the capabilities whose values changed. A repeated
   `occupancy: true` gives `reading(Occupancy) is True` again without adding
   `"occupancy"` to `changed`.
@@ -268,6 +272,8 @@ Concurrent calls wait for their own markers. A call to `sync()` never emits
 `ConnectionFailed`. A new session cannot complete an old call. The wait
 raises `SyncTimeout` after `sync_timeout` seconds. Cancelling a call propagates
 `asyncio.CancelledError` and leaves the session and other calls running.
+On reconnect, if the replay marker fails to return within `sync_timeout`,
+the client closes that session and reconnects with a new marker.
 
 ## Commands
 
@@ -304,6 +310,9 @@ Rooms are labels only; there is no room-level state.
 
 `z2mify.testing.FakeZ2M` is an in-memory broker that behaves like
 Zigbee2MQTT. It keeps retained messages, obeys `/set` and answers `/get`.
+Use `FakeZ2M(cache_state=False)` for bridges with `advanced.cache_state`
+disabled. Each `report()` then publishes only its supplied fields. The fake
+still maintains the merged device state for `state()` and `/get`.
 
 ```python
 from z2mify.testing import FakeZ2M, numeric, switch
