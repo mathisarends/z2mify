@@ -66,6 +66,7 @@ Without a context manager, use `await z2m.connect()` and `await z2m.close()`.
 | `ready_timeout` | 10 s | Max wait for `bridge/devices`, else `NotReady` |
 | `rooms` | naming convention | See [Rooms](#rooms) |
 | `command_timeout` | 5 s | How long `confirm=True` waits |
+| `sync_timeout` | 5 s | Maximum round trip for `await z2m.sync()` |
 | `clock` | current UTC time | Stamps events and state, e.g. a virtual clock |
 | `transport` | MQTT via aiomqtt | Replaces the broker connection, see below |
 
@@ -247,6 +248,26 @@ async for event in z2m.events(device="office/climate"):
 
 Events round-trip through JSON with `TypeAdapter(AnyEvent)`, so they can be
 sent to another process or an agent.
+
+### Waiting for earlier reports
+
+Use `await z2m.sync()` before acting on state collected by synchronous
+`on()` handlers. Each call publishes a unique, non-retained marker and waits
+for its echo in the current session. This costs one broker round trip and
+requires permission to publish and subscribe to `z2mify/sync/<client_id>`,
+the same topic used on connect.
+
+When the call returns, z2mify has processed messages preceding that echo in
+the incoming stream and called the matching synchronous handlers. Traffic
+after the marker can continue. Async handlers and downstream queues may
+still be busy. Messages in flight from other publishers and reports buffered
+until device discovery can arrive later.
+
+Concurrent calls wait for their own markers. A call to `sync()` never emits
+`Resynced`. A missing or lost connection (including `close()`) raises
+`ConnectionFailed`. A new session cannot complete an old call. The wait
+raises `SyncTimeout` after `sync_timeout` seconds. Cancelling a call propagates
+`asyncio.CancelledError` and leaves the session and other calls running.
 
 ## Commands
 

@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format follows
 - `StateReported.reading(kind, endpoint)` decodes a binary or numeric sensor
   from a single message, including repeated values. `contains(kind, endpoint)`
   distinguishes a missing key from an invalid reading.
+- `await z2m.sync()` waits for messages before a broker echo to reach
+  synchronous handlers on the current session. `sync_timeout` defaults to
+  five seconds and limits the wait before `SyncTimeout`.
 
 ### Fixed
 

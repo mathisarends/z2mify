@@ -40,6 +40,7 @@ from .errors import (
     ConnectionFailed,
     DeviceNotFound,
     NotReady,
+    SyncTimeout,
     Z2MError,
 )
 from .events import (
@@ -139,6 +140,7 @@ __all__ = [
     "StateReported",
     "Switch",
     "SwitchExpose",
+    "SyncTimeout",
     "Temperature",
     "TextExpose",
     "UnknownExpose",

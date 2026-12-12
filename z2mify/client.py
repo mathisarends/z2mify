@@ -12,7 +12,7 @@ from pydantic import JsonValue
 
 from z2mify.decoder import Decoder
 from z2mify.device import Device, DeviceCollection, Group
-from z2mify.errors import ConnectionFailed, NotReady, Z2MError
+from z2mify.errors import ConnectionFailed, NotReady, SyncTimeout, Z2MError
 from z2mify.events import (
     AnyEvent,
     ConnectionLost,
@@ -63,6 +63,7 @@ class Z2M(Commander):
         ready_timeout: float = 10.0,
         rooms: RoomResolver | None = None,
         command_timeout: float = 5.0,
+        sync_timeout: float = 5.0,
         reconnect_backoff: tuple[float, float] = (1.0, 30.0),
         transport: Transport | None = None,
         clock: Callable[[], datetime] | None = None,
@@ -80,6 +81,7 @@ class Z2M(Commander):
         )
         self.ready_timeout = ready_timeout
         self._command_timeout = command_timeout
+        self._sync_timeout = sync_timeout
         self._backoff = reconnect_backoff
         if transport is None:
             address = BrokerAddress.parse(url)
@@ -104,6 +106,7 @@ class Z2M(Commander):
         self._replay_marker: bytes | None = None
         self._resyncing = False
         self._sync_topic = f"z2mify/sync/{self.client_id}"
+        self._pending_syncs: dict[bytes, _SyncPoint] = {}
 
     async def __aenter__(self) -> Self:
         await self.connect()
@@ -270,6 +273,24 @@ class Z2M(Commander):
         )
         return self._bus.subscribe(event_filter, handler)
 
+    async def sync(self) -> None:
+        """Wait for earlier messages in this session to reach synchronous handlers.
+
+        This takes one broker round trip. The boundary is the echoed marker
+        in the incoming stream. Async handlers and consumers may still be busy.
+        Raises `ConnectionFailed` without a session or on disconnect, and
+        `SyncTimeout` if the round trip exceeds `sync_timeout` seconds.
+        """
+        session = self._session
+        if session is None:
+            raise ConnectionFailed("Not connected to the MQTT broker")
+        point = _SyncPoint(session, self._sync_topic)
+        self._pending_syncs[point.marker] = point
+        try:
+            await point.wait(self._sync_timeout)
+        finally:
+            self._pending_syncs.pop(point.marker, None)
+
     async def publish_command(
         self, name: str, command: Command, payload: Mapping[str, JsonValue]
     ) -> None:
@@ -289,18 +310,9 @@ class Z2M(Commander):
                 async with self._transport.connect() as session:
                     await session.subscribe(f"{self.base_topic}/#")
                     await session.subscribe(self._sync_topic)
-                    self._replay_marker = secrets.token_bytes(16)
-                    self._session = session
                     was_up = True
-                    if first.done():
-                        self._resyncing = True
-                        self._publish([ConnectionRestored(at=self._clock())])
-                    else:
-                        first.set_result(None)
                     delay = self._backoff[0]
-                    await session.publish(self._sync_topic, self._replay_marker)
-                    async for message in session.messages():
-                        self._handle(message)
+                    await self._listen(session, first)
                 raise ConnectionFailed("The broker closed the connection")
             except Exception as error:
                 # Anything that ends a session (including TLS or socket errors
@@ -308,7 +320,6 @@ class Z2M(Commander):
                 if not isinstance(error, ConnectionFailed):
                     logger.exception("MQTT session failed unexpectedly")
                     error = ConnectionFailed(f"MQTT session failed: {error!r}")
-                self._session = None
                 if not first.done():
                     first.set_exception(error)
                     return
@@ -321,10 +332,33 @@ class Z2M(Commander):
             await asyncio.sleep(delay)
             delay = min(delay * 2, max_delay)
 
+    async def _listen(self, session: Session, first: asyncio.Future[None]) -> None:
+        self._replay_marker = secrets.token_bytes(16)
+        self._session = session
+        try:
+            if first.done():
+                self._resyncing = True
+                self._publish([ConnectionRestored(at=self._clock())])
+            else:
+                first.set_result(None)
+            await session.publish(self._sync_topic, self._replay_marker)
+            async for message in session.messages():
+                self._handle(message)
+        finally:
+            self._session = None
+            for point in self._pending_syncs.values():
+                point.cancel()
+            self._pending_syncs.clear()
+
     def _handle(self, message: Message) -> None:
         if message.topic == self._sync_topic:
+            if message.retain:
+                return
+            if point := self._pending_syncs.get(message.payload):
+                point.echoed.set()
+                return
             # Only this session's own echo marks the end of its retained burst.
-            if message.retain or message.payload != self._replay_marker:
+            if message.payload != self._replay_marker:
                 return
             self._replay_marker = None
             if self._resyncing:
@@ -347,6 +381,35 @@ class Z2M(Commander):
     def _publish(self, events: list[AnyEvent]) -> None:
         if events:
             self._bus.publish(events)
+
+
+class _SyncPoint:
+    def __init__(self, session: Session, topic: str) -> None:
+        self.marker = secrets.token_bytes(16)
+        self.echoed = asyncio.Event()
+        self._task = asyncio.create_task(self._round_trip(session, topic))
+
+    async def wait(self, seconds: float) -> None:
+        # A disconnect can interrupt publish itself. Waiting separately keeps
+        # cancellation of the caller distinct from cancellation by the session.
+        try:
+            done, _ = await asyncio.wait({self._task}, timeout=seconds)
+            if not done:
+                raise SyncTimeout(f"No sync echo within {seconds:g} s")
+        except (asyncio.CancelledError, SyncTimeout):
+            self.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            raise
+        if self._task.cancelled():
+            raise ConnectionFailed("MQTT session ended during sync")
+        self._task.result()
+
+    def cancel(self) -> None:
+        self._task.cancel()
+
+    async def _round_trip(self, session: Session, topic: str) -> None:
+        await session.publish(topic, self.marker)
+        await self.echoed.wait()
 
 
 def _now() -> datetime:

@@ -24,3 +24,7 @@ class CapabilityNotWritable(Z2MError):
 
 class CommandTimeout(Z2MError, TimeoutError):
     """The state topic did not reflect a confirmed command in time."""
+
+
+class SyncTimeout(Z2MError, TimeoutError):
+    """The broker did not echo the client's sync marker in time."""

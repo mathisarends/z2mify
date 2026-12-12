@@ -1,5 +1,7 @@
 import asyncio
+from contextlib import nullcontext
 from typing import Any
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -16,9 +18,11 @@ from z2mify import (
     NotReady,
     Resynced,
     StateReported,
+    SyncTimeout,
     Z2MError,
 )
 from z2mify.testing import FakeZ2M, numeric
+from z2mify.transport import Transport
 
 KLIMA = "arbeitszimmer/klima"
 SYNC_TOPIC = "z2mify/sync/test"
@@ -27,12 +31,13 @@ SYNC_TOPIC = "z2mify/sync/test"
 class _DelayedEcho(FakeZ2M):
     def __init__(self) -> None:
         super().__init__()
+        self.delay = False
         self.markers: asyncio.Queue[bytes] = asyncio.Queue()
 
     def handle_client_publish(
         self, topic: str, payload: bytes, *, retain: bool
     ) -> None:
-        if topic == SYNC_TOPIC:
+        if self.delay and topic == SYNC_TOPIC:
             assert not retain
             self.markers.put_nowait(payload)
         else:
@@ -310,6 +315,7 @@ async def test_resynced_follows_the_retained_messages_of_a_reconnect(
 
 async def test_only_the_current_session_marker_completes_retained_replay() -> None:
     broker = _DelayedEcho()
+    broker.delay = True
     broker.publish(SYNC_TOPIC, b"old", retain=True)
     z2m = broker.client(client_id="test")
     resynced: list[AnyEvent] = []
@@ -333,6 +339,161 @@ async def test_only_the_current_session_marker_completes_retained_replay() -> No
             assert len(resynced) == 1
         finally:
             await z2m.close()
+
+
+async def test_sync_reaches_handlers_without_waiting_for_async_work(
+    fake: FakeZ2M,
+) -> None:
+    seen: list[AnyEvent] = []
+    release = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def slow_handler(event: AnyEvent) -> None:
+        async with asyncio.timeout(2):
+            await release.wait()
+        finished.set()
+
+    async with fake.client() as z2m, asyncio.timeout(1):
+        z2m.on(StateReported, slow_handler)
+        z2m.on((StateReported, Resynced), seen.append)
+        fake.publish(f"zigbee2mqtt/{KLIMA}", b'{"temperature":21}')
+        await z2m.sync()
+
+        (report,) = seen
+        assert isinstance(report, StateReported)
+        assert report.payload == {"temperature": 21}
+        assert not finished.is_set()
+        release.set()
+        await finished.wait()
+
+
+async def test_sync_does_not_wait_for_unrelated_traffic_to_stop() -> None:
+    broker = _DelayedEcho()
+    broker.add_device("other", exposes=[numeric("temperature")])
+    seen: list[AnyEvent] = []
+    async with broker.client(client_id="test") as z2m, asyncio.timeout(1):
+        z2m.on(StateReported, seen.append)
+        broker.delay = True
+        pending = asyncio.create_task(z2m.sync())
+        marker = await broker.next_marker()
+        broker.publish(SYNC_TOPIC, marker)
+        while not pending.done():
+            broker.publish("zigbee2mqtt/other", b'{"temperature":21}')
+            await asyncio.sleep(0)
+        await pending
+        assert seen
+
+
+async def test_concurrent_syncs_require_their_own_echo() -> None:
+    broker = _DelayedEcho()
+    async with broker.client(client_id="test") as z2m, asyncio.timeout(1):
+        broker.delay = True
+        first = asyncio.create_task(z2m.sync())
+        earlier = await broker.next_marker()
+        second = asyncio.create_task(z2m.sync())
+        later = await broker.next_marker()
+        broker.publish(SYNC_TOPIC, earlier)
+        await first
+        broker.publish(SYNC_TOPIC, earlier)
+        await broker.settle()
+        assert not second.done()
+        broker.publish(SYNC_TOPIC, later)
+        await second
+
+
+async def test_sync_is_bound_to_its_session_and_independent_of_replay() -> None:
+    broker = _DelayedEcho()
+    resynced: list[AnyEvent] = []
+    async with broker.client(client_id="test") as z2m, asyncio.timeout(2):
+        broker.delay = True
+        z2m.on(Resynced, resynced.append)
+        lost = asyncio.create_task(z2m.sync())
+        stale = await broker.next_marker()
+        await broker.drop_connections()
+        with pytest.raises(ConnectionFailed):
+            await lost
+
+        replay = await broker.next_marker()
+        pending = asyncio.create_task(z2m.sync())
+        current = await broker.next_marker()
+        broker.publish(SYNC_TOPIC, stale)
+        await broker.settle()
+        assert not pending.done()
+        broker.publish(SYNC_TOPIC, current)
+        await pending
+        assert not resynced
+        broker.publish(SYNC_TOPIC, replay)
+        await broker.settle()
+        assert len(resynced) == 1
+
+
+async def test_sync_fails_on_close_and_while_disconnected() -> None:
+    broker = _DelayedEcho()
+    async with broker.client(client_id="test") as z2m:
+        broker.delay = True
+        pending = asyncio.create_task(z2m.sync())
+        await broker.next_marker()
+    async with asyncio.timeout(1):
+        with pytest.raises(ConnectionFailed):
+            await pending
+        with pytest.raises(ConnectionFailed):
+            await z2m.sync()
+
+
+async def test_session_loss_interrupts_a_blocked_sync_publish(fake: FakeZ2M) -> None:
+    sending = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def blocked(topic: str, payload: bytes) -> None:
+        sending.set()
+        try:
+            async with asyncio.timeout(2):
+                await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    async with fake.connect() as session, asyncio.timeout(1):
+        transport = Mock(spec=Transport)
+        transport.connect.return_value = nullcontext(session)
+        async with Z2M(transport=transport) as z2m:
+            with patch.object(session, "publish", blocked):
+                pending = asyncio.create_task(z2m.sync())
+                await sending.wait()
+                await fake.drop_connections()
+                with pytest.raises(ConnectionFailed):
+                    await pending
+                assert stopped.is_set()
+
+
+async def test_sync_timeout_leaves_the_session_usable() -> None:
+    broker = _DelayedEcho()
+    async with broker.client(client_id="test", sync_timeout=0.05) as z2m:
+        broker.delay = True
+        with pytest.raises(SyncTimeout):
+            await z2m.sync()
+        late = await broker.next_marker()
+        broker.publish(SYNC_TOPIC, late)
+        broker.delay = False
+        await z2m.sync()
+        assert z2m.connected
+
+
+async def test_cancelling_sync_only_abandons_its_own_marker() -> None:
+    broker = _DelayedEcho()
+    async with broker.client(client_id="test") as z2m, asyncio.timeout(1):
+        broker.delay = True
+        cancelled = asyncio.create_task(z2m.sync())
+        stale = await broker.next_marker()
+        pending = asyncio.create_task(z2m.sync())
+        current = await broker.next_marker()
+        cancelled.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await cancelled
+        broker.publish(SYNC_TOPIC, stale)
+        await broker.settle()
+        assert not pending.done()
+        broker.publish(SYNC_TOPIC, current)
+        await pending
 
 
 async def test_bridge_state_is_unknown_until_zigbee2mqtt_reports_it() -> None:
