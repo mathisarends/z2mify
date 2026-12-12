@@ -30,9 +30,15 @@ from z2mify.capabilities import (
     Capability,
     Climate,
     ClimateState,
+    Cover,
+    CoverState,
+    Fan,
+    FanState,
     Light,
     LightState,
     LinkQuality,
+    Lock,
+    LockState,
     NumericSensor,
     PowerMeter,
     PowerReading,
@@ -232,6 +238,16 @@ class Action(_DeviceEvent):
     """Only this report's fields, including any action-specific parameters."""
 
 
+_READING_MODELS: dict[type[Capability], type[BaseModel]] = {
+    Light: LightState,
+    PowerMeter: PowerReading,
+    Climate: ClimateState,
+    Cover: CoverState,
+    Fan: FanState,
+    Lock: LockState,
+}
+
+
 class ValueChanged[T](_DeviceEvent):
     """A capability value changed (or was reported, with `include_unchanged`).
 
@@ -251,15 +267,11 @@ class ValueChanged[T](_DeviceEvent):
     @field_validator("old", "new", mode="before")
     @classmethod
     def _restore_reading(cls, value: Any, info: ValidationInfo) -> Any:
-        if isinstance(value, dict):
-            match info.data.get("capability"):
-                case Light():
-                    return LightState.model_validate(value)
-                case PowerMeter():
-                    return PowerReading.model_validate(value)
-                case Climate():
-                    return ClimateState.model_validate(value)
-        return value
+        capability = info.data.get("capability")
+        if not isinstance(value, dict) or not isinstance(capability, Capability):
+            return value
+        model = _READING_MODELS.get(type(capability))
+        return model.model_validate(value) if model is not None else value
 
 
 class AvailabilityChanged(_DeviceEvent):

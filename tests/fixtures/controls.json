@@ -1,0 +1,49 @@
+[
+  {
+    "ieee_address": "0x00000000000000c1",
+    "friendly_name": "office/blinds",
+    "type": "Router",
+    "definition": {
+      "exposes": [
+        {"type": "cover", "endpoint": "west", "features": [
+          {"type": "enum", "name": "state", "property": "state_west", "access": 3, "values": ["OPEN", "CLOSE", "STOP"]},
+          {"type": "numeric", "name": "position", "property": "position_west", "access": 7, "unit": "%", "value_min": 0, "value_max": 100},
+          {"type": "numeric", "name": "tilt", "property": "tilt_west", "access": 7, "unit": "%", "value_min": 0, "value_max": 100}
+        ]},
+        {"type": "cover", "endpoint": "east", "features": [
+          {"type": "binary", "name": "state", "property": "shade", "access": 7, "value_on": "UP", "value_off": "DOWN"},
+          {"type": "numeric", "name": "position", "property": "position_east", "access": 1}
+        ]}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x00000000000000c2",
+    "friendly_name": "office/fan",
+    "type": "Router",
+    "definition": {
+      "exposes": [
+        {"type": "fan", "features": [
+          {"type": "binary", "name": "state", "property": "fan_state", "access": 7, "value_on": "ON", "value_off": "OFF"},
+          {"type": "enum", "name": "mode", "property": "fan_mode", "access": 7, "values": ["low", "high", "auto"]}
+        ]},
+        {"type": "switch", "features": [
+          {"type": "binary", "name": "state", "property": "state", "access": 7, "value_on": "ON", "value_off": "OFF"}
+        ]}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x00000000000000c3",
+    "friendly_name": "office/door",
+    "type": "EndDevice",
+    "definition": {
+      "exposes": [
+        {"type": "lock", "features": [
+          {"type": "binary", "name": "state", "property": "bolt", "access": 7, "value_on": "LOCK", "value_off": "UNLOCK"},
+          {"type": "enum", "name": "lock_state", "property": "lock_state", "access": 1, "values": ["locked", "unlocked", "not_fully_locked"]}
+        ]}
+      ]
+    }
+  }
+]

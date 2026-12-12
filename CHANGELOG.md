@@ -23,12 +23,15 @@ All notable changes to this project are documented here. The format follows
   `SoilMoisture`) and binary indicators (`WaterLeak`, `Smoke`, `CarbonMonoxide`,
   `Gas`, `BatteryLow`, `Tamper`). For these properties, replace `RawFeature`
   change filters with the new classes. The generic property API is unchanged.
+- `Cover`, `Fan` and `Lock` provide typed endpoint controls and state snapshots
+  alongside individual `RawFeature` changes. Commands use the advertised keys,
+  binary encodings, ranges and mode choices.
 
 ### Fixed
 
 - Device refreshes now request composite properties only at their outer key.
   Numeric writes check declared steps and reject non-finite numbers. Binary
-  writes distinguish booleans from numeric values.
+  writes and binary control readings distinguish booleans from numeric values.
 
 ## [0.6.0] - 2026-12-12
 

@@ -143,6 +143,9 @@ Capabilities are attributes in snake_case. Reading one a device lacks raises
 | `Switch` | `switch` / `switches` | `bool` | read/write |
 | `Light` | `light` / `lights` | `LightState` | read/write |
 | `Climate` | `climate` / `climates` | `ClimateState` | per property |
+| `Cover` | `cover` / `covers` | `CoverState` | per property |
+| `Fan` | `fan` / `fans` | `FanState` | per property |
+| `Lock` | `lock` / `locks` | `LockState` | per property |
 | `PowerMeter` | `power_meter` | `PowerReading` (W, kWh, V, A) | read |
 
 Air quality readings are independent. For instance, use
@@ -188,6 +191,38 @@ Individual properties still produce `RawFeature` changes. Use
 `device.feature(key)` for extra controls such as calibration. A thermostat's
 `local_temperature` stays distinct from a standalone `Temperature` sensor.
 
+### Covers, fans and locks
+
+```python
+shade = z2m.device("office/blinds").covers["west"]
+await shade.set_position(65, confirm=True)
+await shade.set_tilt(15)
+
+fan = z2m.device("office/fan").fan
+await fan.on()
+await fan.set_mode("auto")
+
+door = z2m.device("office/door").lock
+print(door.is_locked, door.lock_state)
+```
+
+Each endpoint uses its own advertised controls and native units.
+
+- `Cover` supports `open()`, `close()`, `stop()` where advertised, position and
+  tilt. Binary covers use their declared open and close values.
+- `Fan` supports `on()`, `off()`, `set_mode()` and `set_speed()`. Some fans
+  only expose a mode or a numeric speed.
+- `Lock` provides `lock()` and `unlock()`. `is_locked` reads the binary state.
+  `lock_state` reports separate feedback such as `not_fully_locked`.
+
+With `confirm=True`, commands wait for a matching property report. A
+matching command state alone does not establish that physical movement
+finished. Check the relevant feedback property when available.
+
+These controls also support `events(Cover)`, `events(Fan)` and `events(Lock)`.
+Individual properties remain available as `RawFeature` changes. Group
+controls are limited to shared switches and lights.
+
 ### Access any advertised property
 
 `device.exposes` contains the typed expose tree. `device.features` maps each
@@ -197,6 +232,8 @@ composite like `color` is one property with an object value. Its nested
 `x` and `y` are not separate MQTT properties.
 
 ```python
+from z2mify import StateReported
+
 for device in z2m.devices.with_feature("co2"):
     co2 = device.feature("co2")
     print(device.name, co2.value, co2.unit, co2.updated_at)
