@@ -12,6 +12,11 @@ All notable changes to this project are documented here. The format follows
   from a single message, including repeated values. `contains(kind, endpoint)`
   distinguishes a missing key from an invalid reading.
 
+### Fixed
+
+- Retained or stale messages on the sync topic can no longer end startup
+  replay early or trigger `Resynced` after a reconnect.
+
 ## [0.4.0] - 2026-12-09
 
 ### Added

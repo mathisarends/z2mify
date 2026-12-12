@@ -101,7 +101,7 @@ class Z2M(Commander):
         self._first_session: asyncio.Future[None] | None = None
         self._loaded = asyncio.Event()
         self._settled = asyncio.Event()
-        self._sync_seen = False
+        self._replay_marker: bytes | None = None
         self._resyncing = False
         self._sync_topic = f"z2mify/sync/{self.client_id}"
 
@@ -151,7 +151,6 @@ class Z2M(Commander):
         loop = asyncio.get_running_loop()
         self._loaded = asyncio.Event()
         self._settled = asyncio.Event()
-        self._sync_seen = False
         self._resyncing = False
         self._decoder.reset_readiness()
         self._first_session = loop.create_future()
@@ -290,6 +289,7 @@ class Z2M(Commander):
                 async with self._transport.connect() as session:
                     await session.subscribe(f"{self.base_topic}/#")
                     await session.subscribe(self._sync_topic)
+                    self._replay_marker = secrets.token_bytes(16)
                     self._session = session
                     was_up = True
                     if first.done():
@@ -298,7 +298,7 @@ class Z2M(Commander):
                     else:
                         first.set_result(None)
                     delay = self._backoff[0]
-                    await session.publish(self._sync_topic, b"")
+                    await session.publish(self._sync_topic, self._replay_marker)
                     async for message in session.messages():
                         self._handle(message)
                 raise ConnectionFailed("The broker closed the connection")
@@ -323,9 +323,10 @@ class Z2M(Commander):
 
     def _handle(self, message: Message) -> None:
         if message.topic == self._sync_topic:
-            # The broker sends retained messages before our own later
-            # publish, so the echo marks the end of the retained burst.
-            self._sync_seen = True
+            # Only this session's own echo marks the end of its retained burst.
+            if message.retain or message.payload != self._replay_marker:
+                return
+            self._replay_marker = None
             if self._resyncing:
                 self._resyncing = False
                 self._publish([Resynced(at=self._clock())])
@@ -340,7 +341,7 @@ class Z2M(Commander):
         decoder = self._decoder
         if decoder.devices_loaded:
             self._loaded.set()
-            if decoder.groups_loaded and self._sync_seen:
+            if decoder.groups_loaded and self._replay_marker is None:
                 self._settled.set()
 
     def _publish(self, events: list[AnyEvent]) -> None:

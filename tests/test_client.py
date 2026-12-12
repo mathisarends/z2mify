@@ -6,6 +6,7 @@ import pytest
 from tests.conftest import AT
 from z2mify import (
     Z2M,
+    AnyEvent,
     BridgeStateChanged,
     ConnectionFailed,
     ConnectionLost,
@@ -20,6 +21,26 @@ from z2mify import (
 from z2mify.testing import FakeZ2M, numeric
 
 KLIMA = "arbeitszimmer/klima"
+SYNC_TOPIC = "z2mify/sync/test"
+
+
+class _DelayedEcho(FakeZ2M):
+    def __init__(self) -> None:
+        super().__init__()
+        self.markers: asyncio.Queue[bytes] = asyncio.Queue()
+
+    def handle_client_publish(
+        self, topic: str, payload: bytes, *, retain: bool
+    ) -> None:
+        if topic == SYNC_TOPIC:
+            assert not retain
+            self.markers.put_nowait(payload)
+        else:
+            super().handle_client_publish(topic, payload, retain=retain)
+
+    async def next_marker(self) -> bytes:
+        async with asyncio.timeout(1):
+            return await self.markers.get()
 
 
 @pytest.fixture
@@ -285,6 +306,33 @@ async def test_resynced_follows_the_retained_messages_of_a_reconnect(
     assert any(
         isinstance(event, StateReported) and event.retained for event in events[2:-1]
     )
+
+
+async def test_only_the_current_session_marker_completes_retained_replay() -> None:
+    broker = _DelayedEcho()
+    broker.publish(SYNC_TOPIC, b"old", retain=True)
+    z2m = broker.client(client_id="test")
+    resynced: list[AnyEvent] = []
+    z2m.on(Resynced, resynced.append)
+    async with asyncio.timeout(2):
+        try:
+            async with asyncio.TaskGroup() as group:
+                startup = group.create_task(z2m.connect())
+                first = await broker.next_marker()
+                await broker.settle()
+                assert not startup.done()
+                broker.publish(SYNC_TOPIC, first)
+
+            await broker.drop_connections()
+            second = await broker.next_marker()
+            broker.publish(SYNC_TOPIC, first)
+            await broker.settle()
+            assert not resynced
+            broker.publish(SYNC_TOPIC, second)
+            await broker.settle()
+            assert len(resynced) == 1
+        finally:
+            await z2m.close()
 
 
 async def test_bridge_state_is_unknown_until_zigbee2mqtt_reports_it() -> None:
