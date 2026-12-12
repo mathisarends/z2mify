@@ -245,6 +245,7 @@ unsubscribe = z2m.on(Contact, handler)  # sync or async handler
 | Event | Emitted when |
 | --- | --- |
 | `StateReported` | a device publishes a state message (`device`, `payload`, `changed`, `at`) |
+| `Action` | a live report contains a nonempty action, including repeats |
 | `ValueChanged` | a capability value changes (`device`, `capability`, `old`, `new`, `at`) |
 | `AvailabilityChanged` | a device goes online or offline |
 | `DeviceAdded` / `DeviceRemoved` / `DeviceRenamed` | the registry changes |
@@ -253,7 +254,8 @@ unsubscribe = z2m.on(Contact, handler)  # sync or async handler
 | `BridgeStateChanged` | Zigbee2MQTT itself goes online or offline (`online`) |
 
 Every state message gives one `StateReported` first, then one `ValueChanged`
-per capability whose value it changed. Use `StateReported` when a decision
+per capability whose value it changed, followed by any `Action` events.
+Use `StateReported` when a decision
 needs several values of the same message, or every report even if nothing
 changed, like an occupancy sensor that repeats `true` for each movement:
 
@@ -317,6 +319,25 @@ async for event in z2m.events(device="office/climate"):
 
 Events round-trip through JSON with `TypeAdapter(AnyEvent)`, so they can be
 sent to another process or an agent.
+
+### Buttons, remotes and dials
+
+```python
+from z2mify import Action
+
+async for event in z2m.events(Action, room="office"):
+    match event:
+        case Action(device, action):
+            print(device.name, event.endpoint, action, event.payload)
+```
+
+Each nonempty string in a live `action` property or an advertised action
+endpoint produces an event. Two consecutive `single` reports give two actions.
+The event carries the actual property `key` and this message's `payload`,
+including any parameters. Empty resets and retained replays do not trigger
+actions. The original reports and raw property changes remain available.
+Use `Action` for gestures, since the merged device state can still contain
+the previous gesture.
 
 ### Waiting for earlier reports
 

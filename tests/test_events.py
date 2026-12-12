@@ -8,6 +8,7 @@ from pydantic import TypeAdapter
 
 from tests.conftest import AT
 from z2mify import (
+    Action,
     AnyEvent,
     AvailabilityChanged,
     Battery,
@@ -455,6 +456,7 @@ def _describe(event: AnyEvent) -> str:
             return f"{old_name} -> {device.name}"
         case (
             StateReported()
+            | Action()
             | ConnectionLost()
             | ConnectionRestored()
             | Resynced()

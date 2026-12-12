@@ -15,6 +15,10 @@ All notable changes to this project are documented here. The format follows
 - `Climate` and `ClimateState` support thermostat endpoints, heating and cooling
   setpoints, modes, presets, fan modes and running state. Individual climate
   properties continue to emit `RawFeature` changes.
+- `Action` joins `AnyEvent` for live button, remote and dial reports, including
+  repeats. Update exhaustive matches to handle the new event. Retained
+  replays do not emit actions. `FakeZ2M` excludes transient action fields
+  from subsequent cached reports.
 
 ### Fixed
 

@@ -45,6 +45,7 @@ logger = logging.getLogger(__name__)
 
 class EventType(StrEnum):
     STATE_REPORTED = "state_reported"
+    ACTION = "action"
     VALUE_CHANGED = "value_changed"
     AVAILABILITY_CHANGED = "availability_changed"
     DEVICE_ADDED = "device_added"
@@ -218,6 +219,19 @@ class StateReported(_DeviceEvent):
         return capability.model_copy().bound(snapshot)
 
 
+class Action(_DeviceEvent):
+    """One live button, remote or dial action, including consecutive repeats."""
+
+    __match_args__ = ("device", "action")
+
+    type: Literal[EventType.ACTION] = EventType.ACTION
+    action: str
+    key: str = "action"
+    endpoint: str | None = None
+    payload: dict[str, JsonValue]
+    """Only this report's fields, including any action-specific parameters."""
+
+
 class ValueChanged[T](_DeviceEvent):
     """A capability value changed (or was reported, with `include_unchanged`).
 
@@ -320,6 +334,7 @@ class BridgeStateChanged(Event):
 
 type AnyEvent = Annotated[
     StateReported
+    | Action
     # The bare class, not ValueChanged[Any]: events are created unparametrised
     # and pydantic treats ValueChanged[Any] as a distinct subclass.
     | ValueChanged  # type: ignore[type-arg]

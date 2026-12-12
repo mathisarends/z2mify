@@ -6,7 +6,7 @@ these methods and publishes the returned events.
 
 import logging
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite
@@ -31,6 +31,7 @@ from z2mify.device import (
 )
 from z2mify.errors import DeviceNotFound
 from z2mify.events import (
+    Action,
     AnyEvent,
     AvailabilityChanged,
     DeviceAdded,
@@ -287,7 +288,7 @@ class Registry:
             ),
             retained=retained,
         )
-        return [report, *changes]
+        return [report, *changes, *_actions(report)]
 
     def apply_availability(
         self, name: str, payload: object, at: datetime, *, retained: bool = False
@@ -412,6 +413,30 @@ class Registry:
         by_name: dict[str, Device | Group] = {g.name: g for g in groups.values()}
         by_name.update({d.name: d for d in self._devices.values()})
         self._by_name = by_name
+
+
+def _actions(report: StateReported) -> Iterator[Action]:
+    # A retained action is historical. A live repeat is a new button press.
+    if report.retained:
+        return
+    keys = {
+        feature.key: feature.endpoint
+        for feature in report.device.raw_features
+        if feature.feature == "action" and feature.key is not None
+    }
+    keys.setdefault("action", None)
+    for key, endpoint in keys.items():
+        value = report.payload.get(key)
+        if isinstance(value, str) and value.strip():
+            yield Action(
+                at=report.at,
+                device=report.device,
+                device_state=report.device_state,
+                action=value,
+                key=key,
+                endpoint=endpoint,
+                payload=report.payload,
+            )
 
 
 def _capabilities(device: Device) -> list[AnyCapability]:

@@ -162,6 +162,10 @@ class FakeZ2M(Transport):
         self.publish(
             topic, _encode(state if self._cache_state else payload), retain=retain
         )
+        # Zigbee2MQTT excludes transient action fields from its state cache.
+        for key in payload:
+            if key == "action" or key.startswith("action_"):
+                state.pop(key, None)
         await self.settle()
 
     async def set_availability(self, name: str, *, online: bool) -> None:
