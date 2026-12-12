@@ -135,6 +135,7 @@ Capabilities are attributes in snake_case. Reading one a device lacks raises
 | `LinkQuality` | `link_quality` | `int` 0–255 | read |
 | `Switch` | `switch` / `switches` | `bool` | read/write |
 | `Light` | `light` / `lights` | `LightState` | read/write |
+| `Climate` | `climate` / `climates` | `ClimateState` | per property |
 | `PowerMeter` | `power_meter` | `PowerReading` (W, kWh, V, A) | read |
 
 Every capability has a `type` (`CapabilityType.TEMPERATURE`, …), and
@@ -146,6 +147,34 @@ Units, ranges and enum values come from the expose and stay on the capability,
 for example `lamp.light.brightness_range == (0, 254)`. Multi-endpoint devices
 get one capability per endpoint: `wall.switches["left"]`. Exposes without a
 typed capability are kept in `device.raw_features`, so nothing is lost.
+
+### Thermostats and HVAC
+
+```python
+from z2mify import Climate
+
+for device in z2m.devices.with_capability(Climate):
+    for endpoint, climate in device.climates.items():
+        print(device.name, endpoint, climate.local_temperature, climate.running_state)
+
+thermostat = z2m.device("office/thermostat").climate
+await thermostat.set_temperature(21.5, confirm=True)
+await thermostat.set_mode("heat")
+```
+
+`target_temperature` and `set_temperature()` use the advertised
+`occupied_heating_setpoint` or `current_heating_setpoint` in device units.
+Check `climate.heating_setpoint` for the unit, limits, step and write access.
+Cooling has its own `cooling_temperature` and `set_cooling_temperature()`.
+Modes, presets and fan modes come from `mode_expose`, `preset_expose` and
+`fan_mode_expose`. Use `set_mode()`, `set_preset()` and `set_fan_mode()` for
+the controls present on your device. Unsupported or read-only controls
+raise `CapabilityNotWritable`.
+
+`z2m.events(Climate)` delivers changes with `ClimateState` snapshots.
+Individual properties still produce `RawFeature` changes. Use
+`device.feature(key)` for extra controls such as calibration. A thermostat's
+`local_temperature` stays distinct from a standalone `Temperature` sensor.
 
 ### Access any advertised property
 

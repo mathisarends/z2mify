@@ -28,6 +28,8 @@ from z2mify.capabilities import (
     Battery,
     BinarySensor,
     Capability,
+    Climate,
+    ClimateState,
     Light,
     LightState,
     LinkQuality,
@@ -241,6 +243,8 @@ class ValueChanged[T](_DeviceEvent):
                     return LightState.model_validate(value)
                 case PowerMeter():
                     return PowerReading.model_validate(value)
+                case Climate():
+                    return ClimateState.model_validate(value)
         return value
 
 

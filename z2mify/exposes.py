@@ -141,7 +141,7 @@ class SwitchExpose(ExposedFeature):
 
 
 class SpecificExpose(ExposedFeature):
-    """A specific expose z2mify has no capability for yet."""
+    """A group of properties for a climate, lock, cover or fan endpoint."""
 
     type: Literal[ExposeType.CLIMATE, ExposeType.LOCK, ExposeType.COVER, ExposeType.FAN]
     features: tuple["Expose", ...] = ()

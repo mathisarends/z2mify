@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 
 from tests.conftest import AT
-from z2mify import Illuminance, Light, PowerReading, RawFeature
+from z2mify import Climate, Illuminance, Light, PowerReading, RawFeature
 from z2mify.capabilities import build_capabilities
 from z2mify.exposes import Expose, parse_exposes
 from z2mify.registry import Registry
@@ -153,7 +153,7 @@ def test_light_without_brightness_or_color_temp() -> None:
     assert light.brightness is None
 
 
-def test_light_without_state_and_unknown_types_become_raw() -> None:
+def test_raw_fallback_and_existing_climate_properties_are_preserved() -> None:
     capabilities, raw = build_capabilities(
         _exposes(
             {
@@ -184,7 +184,7 @@ def test_light_without_state_and_unknown_types_become_raw() -> None:
         )
     )
 
-    assert capabilities == []
+    assert [type(c) for c in capabilities] == [Climate]
     assert all(isinstance(r, RawFeature) for r in raw)
     assert [r.name for r in raw] == [
         "brightness",
