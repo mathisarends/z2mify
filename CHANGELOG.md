@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `StateReported.value_updated_at()` exposes the last report time of a
+  sensor in the event snapshot. `FakeZ2M(cache_state=False)` supports
+  partial reports without repeating cached readings.
+
+### Fixed
+
+- Reconnects retry automatically when the retained replay marker times out.
+- Binary sensors distinguish booleans from numeric 0 and 1 while respecting
+  numeric values explicitly declared by the device.
+
 ## [0.5.0] - 2026-12-12
 
 ### Added

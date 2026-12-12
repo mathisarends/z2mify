@@ -341,6 +341,29 @@ async def test_only_the_current_session_marker_completes_retained_replay() -> No
             await z2m.close()
 
 
+async def test_missing_replay_echo_restarts_only_the_stalled_session() -> None:
+    broker = _DelayedEcho()
+    async with broker.client(client_id="test", sync_timeout=0.1) as client:
+        async with asyncio.timeout(2):
+            broker.delay = True
+            events = client.events(ConnectionLost, Resynced)
+            await broker.drop_connections()
+            await anext(events)
+            stale = await broker.next_marker()
+            failure = await anext(events)
+            assert isinstance(failure, ConnectionLost)
+            assert "retained replay" in failure.reason
+            fresh = await broker.next_marker()
+            assert fresh != stale
+            broker.publish(SYNC_TOPIC, fresh)
+            assert isinstance(await anext(events), Resynced)
+            broker.delay = False
+            await asyncio.sleep(0.15)
+            await client.sync()
+            events.close()
+            assert [event async for event in events] == []
+
+
 async def test_sync_reaches_handlers_without_waiting_for_async_work(
     fake: FakeZ2M,
 ) -> None:

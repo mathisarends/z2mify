@@ -341,14 +341,29 @@ class Z2M(Commander):
                 self._publish([ConnectionRestored(at=self._clock())])
             else:
                 first.set_result(None)
-            await session.publish(self._sync_topic, self._replay_marker)
-            async for message in session.messages():
-                self._handle(message)
+            await self._receive(session, self._replay_marker)
         finally:
             self._session = None
             for point in self._pending_syncs.values():
                 point.cancel()
             self._pending_syncs.clear()
+
+    async def _receive(self, session: Session, marker: bytes) -> None:
+        # A broker can accept a publish without delivering its echo. A reconnect
+        # must either finish replay or start a fresh session with a new marker.
+        delay = self._sync_timeout if self._resyncing else None
+        watchdog = asyncio.timeout(delay)
+        try:
+            async with watchdog:
+                await session.publish(self._sync_topic, marker)
+                async for message in session.messages():
+                    self._handle(message)
+                    if watchdog.when() is not None and not self._resyncing:
+                        watchdog.reschedule(None)
+        except TimeoutError as error:
+            if not watchdog.expired():
+                raise
+            raise ConnectionFailed("Timed out waiting for retained replay") from error
 
     def _handle(self, message: Message) -> None:
         if message.topic == self._sync_topic:

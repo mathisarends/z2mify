@@ -147,6 +147,18 @@ class StateReported(_DeviceEvent):
         """Whether this sensor's key is present, even with an invalid value."""
         return self._reported_sensor(kind, endpoint) is not None
 
+    def value_updated_at(
+        self, kind: _Kind[_Sensor], endpoint: str | None = None
+    ) -> datetime | None:
+        """Last report for the merged value at this event, even on partial updates.
+
+        Uses Zigbee2MQTT's last_seen when present, otherwise reception time.
+        A cached or retained report cannot establish measurement freshness.
+        """
+        if not self.device.has(kind, endpoint):
+            return None
+        return self.device_state.updated_at.get(self.device.get(kind, endpoint).key)
+
     @overload
     def reading(
         self, kind: _Kind[BinarySensor], endpoint: str | None = None

@@ -185,9 +185,16 @@ class BinarySensor(Capability):
     @property
     def value(self) -> bool | None:
         raw = self._raw(self.key)
-        if raw == self.value_on:
+        # JSON true and 1 compare equal in Python but are distinct Zigbee values.
+        if raw is None:
+            return None
+        if raw == self.value_on and isinstance(raw, bool) == isinstance(
+            self.value_on, bool
+        ):
             return True
-        if raw == self.value_off:
+        if raw == self.value_off and isinstance(raw, bool) == isinstance(
+            self.value_off, bool
+        ):
             return False
         return None
 
