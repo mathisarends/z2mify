@@ -12,7 +12,7 @@ from typing import Any
 import aiomqtt
 import pytest
 
-from z2mify import Z2M, StateReported, Temperature, ValueChanged
+from z2mify import Z2M, AnyEvent, StateReported, Temperature, ValueChanged
 from z2mify.transport import BrokerAddress
 
 pytestmark = [
@@ -79,6 +79,25 @@ async def test_reads_registry_state_and_events(
         assert report.value(Temperature) == 22.0
         assert isinstance(event, ValueChanged)
         assert (event.old, event.new) == (21.5, 22.0)
+
+
+async def test_sync_dispatches_a_report_before_the_broker_echo(
+    url: str, bridge: aiomqtt.Client
+) -> None:
+    seen: list[AnyEvent] = []
+    async with Z2M(url, base_topic=BASE, ready_timeout=5) as z2m:
+        topic = f"z2mify/sync/{z2m.client_id}"
+        await bridge.subscribe(topic, qos=1)
+        z2m.on(StateReported, seen.append, device=KLIMA)
+        await bridge.publish(f"{BASE}/{KLIMA}", b'{"temperature":23}', qos=1)
+        await z2m.sync()
+        (report,) = seen
+        assert isinstance(report, StateReported)
+        assert report.value(Temperature) == 23
+        async with asyncio.timeout(5):
+            marker = await anext(aiter(bridge.messages))
+        assert marker.topic.value == topic
+        assert marker.payload
 
 
 async def test_publishes_commands(url: str, bridge: aiomqtt.Client) -> None:
