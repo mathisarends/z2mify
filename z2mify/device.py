@@ -32,11 +32,14 @@ from z2mify.capabilities import (
     CarbonMonoxide,
     Climate,
     Contact,
+    Cover,
+    Fan,
     Gas,
     Humidity,
     Illuminance,
     Light,
     LinkQuality,
+    Lock,
     Occupancy,
     PowerMeter,
     Presence,
@@ -352,6 +355,30 @@ class Device(_Controllable):
     @property
     def climates(self) -> dict[str | None, Climate]:
         return self.all(Climate)
+
+    @property
+    def cover(self) -> Cover:
+        return self.get(Cover)
+
+    @property
+    def covers(self) -> dict[str | None, Cover]:
+        return self.all(Cover)
+
+    @property
+    def fan(self) -> Fan:
+        return self.get(Fan)
+
+    @property
+    def fans(self) -> dict[str | None, Fan]:
+        return self.all(Fan)
+
+    @property
+    def lock(self) -> Lock:
+        return self.get(Lock)
+
+    @property
+    def locks(self) -> dict[str | None, Lock]:
+        return self.all(Lock)
 
     async def refresh(self) -> None:
         """Ask the device to report every gettable property via `/get`.
