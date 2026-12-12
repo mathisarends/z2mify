@@ -25,14 +25,17 @@ from z2mify.exposes import (
     Access,
     BinaryExpose,
     CompositeExpose,
+    EnumExpose,
     Expose,
     ExposedFeature,
     ExposeType,
     LightExpose,
     NumericExpose,
+    SpecificExpose,
     SwitchExpose,
     keyed,
 )
+from z2mify.features import Feature
 from z2mify.live import Expectation, LiveEntity, expect_value
 
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -55,6 +58,7 @@ class CapabilityType(StrEnum):
     CONTACT = "contact"
     SWITCH = "switch"
     LIGHT = "light"
+    CLIMATE = "climate"
     POWER_METER = "power_meter"
     RAW = "raw"
 
@@ -429,6 +433,122 @@ class Light(Capability):
         return self.color_key, {"x": x, "y": y}
 
 
+class ClimateState(BaseModel):
+    """Temperatures use the units advertised by the thermostat."""
+
+    model_config = ConfigDict(frozen=True)
+
+    local_temperature: float | None = None
+    target_temperature: float | None = None
+    cooling_temperature: float | None = None
+    system_mode: str | None = None
+    running_state: str | None = None
+    preset: str | None = None
+    fan_mode: str | None = None
+
+
+class Climate(Capability):
+    """One climate endpoint. Heating and cooling setpoints are independent."""
+
+    type: Literal[CapabilityType.CLIMATE] = CapabilityType.CLIMATE
+    local_sensor: NumericExpose | None = None
+    heating_setpoint: NumericExpose | None = None
+    cooling_setpoint: NumericExpose | None = None
+    mode_expose: EnumExpose | None = None
+    running_state_expose: EnumExpose | None = None
+    preset_expose: EnumExpose | None = None
+    fan_mode_expose: EnumExpose | None = None
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        fields = (
+            self.local_sensor,
+            self.heating_setpoint,
+            self.cooling_setpoint,
+            self.mode_expose,
+            self.running_state_expose,
+            self.preset_expose,
+            self.fan_mode_expose,
+        )
+        return tuple(f.key for f in fields if f is not None and f.key is not None)
+
+    @computed_field
+    @property
+    def value(self) -> ClimateState:
+        return ClimateState(
+            local_temperature=self.local_temperature,
+            target_temperature=self.target_temperature,
+            cooling_temperature=self.cooling_temperature,
+            system_mode=self.system_mode,
+            running_state=self.running_state,
+            preset=self.preset,
+            fan_mode=self.fan_mode,
+        )
+
+    @property
+    def local_temperature(self) -> float | None:
+        return _float(self._raw(_key_of(self.local_sensor)))
+
+    @property
+    def target_temperature(self) -> float | None:
+        return _float(self._raw(_key_of(self.heating_setpoint)))
+
+    @property
+    def cooling_temperature(self) -> float | None:
+        return _float(self._raw(_key_of(self.cooling_setpoint)))
+
+    @property
+    def system_mode(self) -> str | None:
+        return self._mode(self.mode_expose)
+
+    @property
+    def running_state(self) -> str | None:
+        return self._mode(self.running_state_expose)
+
+    @property
+    def preset(self) -> str | None:
+        return self._mode(self.preset_expose)
+
+    @property
+    def fan_mode(self) -> str | None:
+        return self._mode(self.fan_mode_expose)
+
+    async def set_temperature(
+        self, temperature: float, *, confirm: bool = False
+    ) -> None:
+        """Set the current or occupied heating setpoint."""
+        await self._write(self.heating_setpoint, temperature, confirm=confirm)
+
+    async def set_cooling_temperature(
+        self, temperature: float, *, confirm: bool = False
+    ) -> None:
+        await self._write(self.cooling_setpoint, temperature, confirm=confirm)
+
+    async def set_mode(self, mode: str, *, confirm: bool = False) -> None:
+        await self._write(self.mode_expose, mode, confirm=confirm)
+
+    async def set_preset(self, preset: str, *, confirm: bool = False) -> None:
+        await self._write(self.preset_expose, preset, confirm=confirm)
+
+    async def set_fan_mode(self, mode: str, *, confirm: bool = False) -> None:
+        await self._write(self.fan_mode_expose, mode, confirm=confirm)
+
+    def _mode(self, expose: EnumExpose | None) -> str | None:
+        raw = self._raw(_key_of(expose))
+        return raw if isinstance(raw, str) else None
+
+    async def _write(
+        self,
+        expose: NumericExpose | EnumExpose | None,
+        value: float | str,
+        *,
+        confirm: bool,
+    ) -> None:
+        if expose is None:
+            raise CapabilityNotWritable(f"{self.name} has no such control")
+        await Feature(expose=expose).bound(self._live).set(value, confirm=confirm)
+
+
 class PowerReading(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -519,6 +639,7 @@ type AnyCapability = Annotated[
     | Contact
     | Switch
     | Light
+    | Climate
     | PowerMeter
     | RawFeature,
     Field(discriminator="type"),
@@ -615,6 +736,7 @@ class _Builder:
         self.raw: list[RawFeature] = []
         self.illuminance: dict[str | None, dict[str, NumericExpose]] = {}
         self.power: dict[str | None, dict[str, NumericExpose]] = {}
+        self.climate: dict[str | None, list[NumericExpose | EnumExpose]] = {}
 
     def add(self, expose: Expose) -> None:
         match expose:
@@ -622,6 +744,8 @@ class _Builder:
                 self._add_light(expose)
             case SwitchExpose():
                 self._add_switch(expose)
+            case SpecificExpose(type=ExposeType.CLIMATE):
+                self._add_climate(expose)
             case NumericExpose(key=str(), name=str(name)) if name in _NUMERIC_SENSORS:
                 kind = _NUMERIC_SENSORS[name]
                 self.capabilities.append(_numeric(kind, expose, expose.endpoint))
@@ -645,6 +769,10 @@ class _Builder:
                 self._add_raw(expose)
 
     def finish(self) -> tuple[list[AnyCapability], list[RawFeature]]:
+        for endpoint, features in self.climate.items():
+            climate = _climate(features, endpoint)
+            if climate.keys:
+                self.capabilities.append(climate)
         for endpoint, found in self.illuminance.items():
             # Before Zigbee2MQTT 2.0 `illuminance` was a raw sensor value and
             # `illuminance_lux` the lux reading; since 2.0 `illuminance` is lux.
@@ -668,6 +796,13 @@ class _Builder:
                 )
             )
         return self.capabilities, self.raw
+
+    def _add_climate(self, expose: SpecificExpose) -> None:
+        for feature in keyed(expose):
+            # Keep existing RawFeature subscriptions for individual properties.
+            self.raw.append(_raw_feature(feature))
+            if isinstance(feature, NumericExpose | EnumExpose):
+                self.climate.setdefault(feature.endpoint, []).append(feature)
 
     def _add_switch(self, expose: SwitchExpose) -> None:
         for feature in expose.features:
@@ -727,6 +862,27 @@ class _Builder:
 
     def _add_raw(self, expose: Expose) -> None:
         self.raw.extend(_raw_feature(e) for e in keyed(expose))
+
+
+def _climate(
+    features: Sequence[NumericExpose | EnumExpose], endpoint: str | None
+) -> Climate:
+    numbers = {e.name: e for e in features if isinstance(e, NumericExpose)}
+    modes = {e.name: e for e in features if isinstance(e, EnumExpose)}
+    climate = Climate(
+        endpoint=endpoint,
+        local_sensor=numbers.get("local_temperature"),
+        heating_setpoint=numbers.get("occupied_heating_setpoint")
+        or numbers.get("current_heating_setpoint"),
+        cooling_setpoint=numbers.get("occupied_cooling_setpoint"),
+        mode_expose=modes.get("system_mode"),
+        running_state_expose=modes.get("running_state"),
+        preset_expose=modes.get("preset"),
+        fan_mode_expose=modes.get("fan_mode"),
+    )
+    keys = climate.keys
+    access = _union_access(f for f in features if f.key in keys)
+    return climate.model_copy(update={"access": access})
 
 
 def _numeric(

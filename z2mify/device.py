@@ -24,6 +24,7 @@ from z2mify.capabilities import (
     AnyCapability,
     Battery,
     Capability,
+    Climate,
     Contact,
     Humidity,
     Illuminance,
@@ -283,6 +284,14 @@ class Device(_Controllable):
     @property
     def power_meter(self) -> PowerMeter:
         return self.get(PowerMeter)
+
+    @property
+    def climate(self) -> Climate:
+        return self.get(Climate)
+
+    @property
+    def climates(self) -> dict[str | None, Climate]:
+        return self.all(Climate)
 
     async def refresh(self) -> None:
         """Ask the device to report every gettable property via `/get`.

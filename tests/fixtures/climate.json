@@ -1,0 +1,38 @@
+[
+  {
+    "ieee_address": "0x00000000000000a1",
+    "friendly_name": "office/thermostat",
+    "type": "EndDevice",
+    "definition": {
+      "exposes": [
+        {"type": "climate", "features": [
+          {"type": "numeric", "name": "local_temperature", "property": "local_temperature", "access": 5, "unit": "°C"},
+          {"type": "numeric", "name": "occupied_heating_setpoint", "property": "occupied_heating_setpoint", "access": 7, "unit": "°C", "value_min": 5, "value_max": 30, "value_step": 0.5},
+          {"type": "enum", "name": "system_mode", "property": "system_mode", "access": 7, "values": ["off", "auto", "heat"]},
+          {"type": "enum", "name": "running_state", "property": "running_state", "access": 5, "values": ["idle", "heat"]},
+          {"type": "numeric", "name": "local_temperature_calibration", "property": "offset", "access": 7, "value_min": -5, "value_max": 5}
+        ]},
+        {"type": "numeric", "name": "battery", "property": "battery", "access": 1, "unit": "%"}
+      ]
+    }
+  },
+  {
+    "ieee_address": "0x00000000000000a2",
+    "friendly_name": "office/zones",
+    "type": "Router",
+    "definition": {
+      "exposes": [
+        {"type": "climate", "endpoint": "west", "features": [
+          {"type": "numeric", "name": "current_heating_setpoint", "property": "target_west", "access": 3, "unit": "°C", "value_min": 5, "value_max": 35, "value_step": 1},
+          {"type": "numeric", "name": "occupied_cooling_setpoint", "property": "cool_west", "access": 7, "unit": "°C"},
+          {"type": "enum", "name": "preset", "property": "preset_west", "access": 3, "values": ["eco", "boost"]},
+          {"type": "enum", "name": "fan_mode", "property": "fan_west", "access": 3, "values": ["off", "auto"]}
+        ]},
+        {"type": "climate", "endpoint": "east", "features": [
+          {"type": "numeric", "name": "occupied_heating_setpoint", "property": "target_east", "access": 1, "unit": "°C"},
+          {"type": "enum", "name": "system_mode", "property": "mode_east", "access": 3, "values": ["auto", "off"]}
+        ]}
+      ]
+    }
+  }
+]

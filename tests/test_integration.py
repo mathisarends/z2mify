@@ -12,7 +12,16 @@ from typing import Any
 import aiomqtt
 import pytest
 
-from z2mify import Z2M, AnyEvent, StateReported, Temperature, ValueChanged
+from tests.conftest import load_fixture
+from z2mify import (
+    Z2M,
+    AnyEvent,
+    Climate,
+    ClimateState,
+    StateReported,
+    Temperature,
+    ValueChanged,
+)
 from z2mify.transport import BrokerAddress
 
 pytestmark = [
@@ -40,6 +49,7 @@ async def bridge(
     async with aiomqtt.Client(
         address.host, address.port, identifier="fake-z2m"
     ) as client:
+        bridge_devices.extend(load_fixture("climate.json"))
         await client.publish(
             f"{BASE}/bridge/devices", json.dumps(bridge_devices), qos=1, retain=True
         )
@@ -110,3 +120,28 @@ async def test_publishes_commands(url: str, bridge: aiomqtt.Client) -> None:
 
     assert message.topic.value == f"{BASE}/{PLUG}/set"
     assert json.loads(bytes(message.payload)) == {"state": "OFF"}
+
+
+async def test_two_clients_share_confirmed_climate_updates(
+    url: str, bridge: aiomqtt.Client
+) -> None:
+    name = "office/thermostat"
+    await bridge.subscribe(f"{BASE}/{name}/set", qos=1)
+    async with (
+        Z2M(url, base_topic=BASE) as writer,
+        Z2M(url, base_topic=BASE) as reader,
+        asyncio.timeout(5),
+        asyncio.TaskGroup() as tasks,
+    ):
+        stream = reader.events(Climate, device=name)
+        thermostat = writer.device(name).climate
+        confirmation = tasks.create_task(thermostat.set_temperature(21.5, confirm=True))
+        message = await anext(aiter(bridge.messages))
+        payload = bytes(message.payload)
+        assert json.loads(payload) == {"occupied_heating_setpoint": 21.5}
+        assert not confirmation.done()
+        await bridge.publish(f"{BASE}/{name}", payload, qos=1)
+        event = await anext(stream)
+        await confirmation
+        assert isinstance(event, ValueChanged)
+        assert event.new == thermostat.value == ClimateState(target_temperature=21.5)

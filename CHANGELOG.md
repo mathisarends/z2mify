@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows
   `devices.with_feature(key)` for advertised MQTT properties. Live `Feature`
   handles support validated writes, targeted refreshes and metadata inspection.
 - `feature=` on streams and callbacks selects reports containing a payload key.
+- `Climate` and `ClimateState` support thermostat endpoints, heating and cooling
+  setpoints, modes, presets, fan modes and running state. Individual climate
+  properties continue to emit `RawFeature` changes.
 
 ### Fixed
 
