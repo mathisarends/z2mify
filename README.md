@@ -147,6 +147,42 @@ for example `lamp.light.brightness_range == (0, 254)`. Multi-endpoint devices
 get one capability per endpoint: `wall.switches["left"]`. Exposes without a
 typed capability are kept in `device.raw_features`, so nothing is lost.
 
+### Access any advertised property
+
+`device.exposes` contains the typed expose tree. `device.features` maps each
+MQTT property to a live `Feature`, including properties already covered by
+typed capabilities. Use the actual payload key, such as `state_right`. A
+composite like `color` is one property with an object value. Its nested
+`x` and `y` are not separate MQTT properties.
+
+```python
+for device in z2m.devices.with_feature("co2"):
+    co2 = device.feature("co2")
+    print(device.name, co2.value, co2.unit, co2.updated_at)
+
+if lamp.has_feature("brightness"):
+    level = lamp.feature("brightness")
+    print(level.value_min, level.value_max, level.value_step)
+    if level.writable:
+        await level.set(127, confirm=True)  # native Zigbee2MQTT units
+    if level.expose.gettable:
+        await level.refresh()  # /get for just this key
+
+async for report in z2m.events(feature="co2", room="office"):
+    if isinstance(report, StateReported):
+        print(report.payload["co2"])
+```
+
+`feature.expose` includes the property's access flags, enum choices, presets
+and other type-specific metadata. Missing keys raise `CapabilityNotSupported`.
+Use `device.set()` for unadvertised commands. Write-only features cannot
+confirm a command. Composite and list writes check the outer container type.
+
+`feature=` on `events()` and `on()` selects only `StateReported` messages
+containing the given key, even for repeated, null or unadvertised values.
+Combine it with device, room or group filters. Capability filters select
+changes instead and cannot be combined with `feature=`.
+
 ## State
 
 z2mify caches the last known state, so reads are synchronous and never hit the

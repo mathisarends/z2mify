@@ -16,6 +16,7 @@ See https://www.zigbee2mqtt.io/guide/usage/exposes.html for the format.
 
 from collections.abc import Iterable, Iterator
 from enum import IntFlag, StrEnum
+from math import isclose, isfinite
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -220,24 +221,27 @@ def _features_of(expose: Expose) -> tuple[Expose, ...]:
             return ()
 
 
-def keyed(expose: Expose) -> Iterator[Expose]:
+def keyed(expose: Expose, *, endpoint: str | None = None) -> Iterator[Expose]:
     """Yield the outermost exposes that own a payload key.
 
     A composite with a key (`color` for `color_xy`) is one value, so its
     nested features are not yielded separately.
     """
+    if expose.endpoint is None and endpoint is not None:
+        expose = expose.model_copy(update={"endpoint": endpoint})
     if expose.key is not None:
         yield expose
         return
     for feature in _features_of(expose):
-        yield from keyed(feature)
+        yield from keyed(feature, endpoint=expose.endpoint)
 
 
-def flatten(expose: Expose) -> Iterator[Expose]:
-    """Yield the expose and every nested feature."""
-    yield expose
-    for feature in _features_of(expose):
-        yield from flatten(feature)
+def is_declared_toggle(expose: Expose | None, value: JsonValue) -> bool:
+    match expose:
+        case BinaryExpose(value_toggle=toggle) if toggle is not None:
+            return bool(value == toggle)
+        case _:
+            return False
 
 
 def validate_write(expose: Expose, value: JsonValue) -> None:
@@ -253,7 +257,10 @@ def validate_write(expose: Expose, value: JsonValue) -> None:
             _validate_numeric(expose, value)
         case BinaryExpose(value_on=on, value_off=off, value_toggle=toggle):
             allowed = [v for v in (on, off, toggle) if v is not None]
-            if value not in allowed:
+            if not any(
+                value == v and isinstance(value, bool) == isinstance(v, bool)
+                for v in allowed
+            ):
                 raise ValueError(f"{expose.key!r} accepts {allowed}, got {value!r}")
         case EnumExpose(values=values) if values and value not in values:
             raise ValueError(f"{expose.key!r} accepts {list(values)}, got {value!r}")
@@ -272,6 +279,15 @@ def _validate_numeric(expose: NumericExpose, value: JsonValue) -> None:
         return
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError(f"{expose.key!r} expects a number, got {value!r}")
+    if isinstance(value, float) and not isfinite(value):
+        raise ValueError(f"{expose.key!r} expects a finite number")
     low, high = expose.value_min, expose.value_max
     if (low is not None and value < low) or (high is not None and value > high):
         raise ValueError(f"{expose.key!r} must be within [{low}, {high}], got {value}")
+    step = expose.value_step
+    if step is not None and step > 0:
+        steps = (value - (low if low is not None else 0)) / step
+        if not isfinite(steps) or not isclose(
+            steps, round(steps), rel_tol=0, abs_tol=1e-8
+        ):
+            raise ValueError(f"{expose.key!r} requires steps of {step}, got {value}")

@@ -366,6 +366,7 @@ class EventFilter:
     device: str | Device | None = None
     room: str | None = None
     group: str | Group | None = None
+    feature: str | None = None
     include_unchanged: bool = False
 
     @classmethod
@@ -376,6 +377,7 @@ class EventFilter:
         device: str | Device | None = None,
         room: str | None = None,
         group: str | Group | None = None,
+        feature: str | None = None,
         event: type[Event] | tuple[type[Event], ...] | None = None,
         include_unchanged: bool = False,
     ) -> "EventFilter":
@@ -392,23 +394,34 @@ class EventFilter:
             events.extend(event)
         elif event is not None:
             events.append(event)
+        if feature is not None and (
+            capabilities or (events and not issubclass(StateReported, tuple(events)))
+        ):
+            raise ValueError("feature= selects StateReported events only")
         return cls(
             capabilities=tuple(capabilities),
             events=tuple(events),
             device=device,
             room=room,
             group=group,
+            feature=feature,
             include_unchanged=include_unchanged,
         )
 
     def matches(self, event: AnyEvent, groups: GroupLookup) -> bool:
+        if self.feature is not None:
+            return (
+                isinstance(event, StateReported)
+                and self.feature in event.payload
+                and self._matches_device(event.device, groups)
+            )
         if self.events and not isinstance(event, self.events):
             return False
         match event:
             case ValueChanged(capability=capability, old=old, new=new):
-                if not self.include_unchanged and old == new:
-                    return False
-                if self.capabilities and not isinstance(capability, self.capabilities):
+                if (not self.include_unchanged and old == new) or (
+                    self.capabilities and not isinstance(capability, self.capabilities)
+                ):
                     return False
             case _ if self.capabilities:
                 return False

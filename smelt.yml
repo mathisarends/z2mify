@@ -36,6 +36,7 @@ architecture:
         - z2mify.capabilities
         - z2mify.device
         - z2mify.events
+        - z2mify.features
         - z2mify.rooms
       may_depend_on: [errors, protocol]
       third_party: {default: deny, allow: [pydantic]}
