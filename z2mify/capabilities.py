@@ -34,6 +34,7 @@ from z2mify.exposes import (
     SpecificExpose,
     SwitchExpose,
     keyed,
+    same_value,
 )
 from z2mify.features import Feature
 from z2mify.live import Expectation, LiveEntity, expect_value
@@ -1204,12 +1205,11 @@ def _union_access(exposes: Iterable[ExposedFeature]) -> Access:
 
 
 def _is_on(raw: object, value_on: JsonValue, value_off: JsonValue) -> bool | None:
-    # JSON true and 1 compare equal in Python but are distinct Zigbee values.
     if raw is None:
         return None
-    if raw == value_on and isinstance(raw, bool) == isinstance(value_on, bool):
+    if same_value(raw, value_on):
         return True
-    if raw == value_off and isinstance(raw, bool) == isinstance(value_off, bool):
+    if same_value(raw, value_off):
         return False
     return None
 

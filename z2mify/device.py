@@ -1,6 +1,5 @@
 from collections.abc import (
     Callable,
-    Collection,
     Iterable,
     Iterator,
     Mapping,
@@ -55,7 +54,7 @@ from z2mify.capabilities import (
     find_default,
 )
 from z2mify.errors import CapabilityNotSupported
-from z2mify.exposes import Expose, is_declared_toggle, keyed, validate_write
+from z2mify.exposes import Expose, keyed, validate_write
 from z2mify.features import Feature
 from z2mify.live import LiveEntity, expect_reported
 
@@ -164,16 +163,17 @@ class _Controllable(BaseModel):
         Keys that match an expose are validated first; other keys are sent
         unchanged.
         """
-        self._validate(payload)
-        expect = expect_reported(payload, toggled=self._toggled(payload))
+        expect = {}
+        for key, value in payload.items():
+            expose = self._exposes.get(key)
+            if expose is not None:
+                validate_write(expose, value)
+            expect[key] = expect_reported(value, expose)
         await self._live.send(dict(payload), expect=expect, confirm=confirm)
 
-    def _validate(self, payload: Mapping[str, JsonValue]) -> None:
-        pass
-
-    # Groups never confirm a toggle; Device overrides this and reads the payload.
-    def _toggled(self, payload: Mapping[str, JsonValue]) -> Collection[str]:  # noqa: ARG002
-        return ()
+    @cached_property
+    def _exposes(self) -> dict[str, Expose]:
+        return {}
 
     def _values(self) -> dict[str, Any]:
         values: dict[str, Any] = {}
@@ -391,19 +391,6 @@ class Device(_Controllable):
     @cached_property
     def _exposes(self) -> dict[str, Expose]:
         return {e.key: e for root in self.exposes for e in keyed(root) if e.key}
-
-    def _validate(self, payload: Mapping[str, JsonValue]) -> None:
-        for key, value in payload.items():
-            expose = self._exposes.get(key)
-            if expose is not None:
-                validate_write(expose, value)
-
-    def _toggled(self, payload: Mapping[str, JsonValue]) -> Collection[str]:
-        return {
-            key
-            for key, value in payload.items()
-            if is_declared_toggle(self._exposes.get(key), value)
-        }
 
     def _all_capabilities(self) -> Iterable[Capability]:
         yield from self.capabilities

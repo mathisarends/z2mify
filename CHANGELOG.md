@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
 ### Added
 
 - `Device.exposes`, `features`, `feature(key)`, `has_feature(key)` and
@@ -32,6 +34,12 @@ All notable changes to this project are documented here. The format follows
 - Device refreshes now request composite properties only at their outer key.
   Numeric writes check declared steps and reject non-finite numbers. Binary
   writes and binary control readings distinguish booleans from numeric values.
+- Groups keep default light and switch controls when an endpoint advertises
+  unrelated capabilities. Endpoint-specific controls still take precedence.
+- Command confirmations accept the declared value of a numeric preset as well
+  as its name and distinguish booleans from numeric 0 and 1.
+- `FakeZ2M` drops custom action properties from its cache after each report
+  so unrelated updates do not repeat a gesture.
 
 ## [0.6.0] - 2026-12-12
 
@@ -199,7 +207,8 @@ All notable changes to this project are documented here. The format follows
 - Confirmed commands require fresh reports of the expected properties,
   including the requested light color.
 
-[Unreleased]: https://github.com/mathisarends/z2mify/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/mathisarends/z2mify/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/mathisarends/z2mify/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mathisarends/z2mify/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mathisarends/z2mify/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mathisarends/z2mify/compare/v0.3.0...v0.4.0

@@ -8,7 +8,7 @@ sends commands to the current name.
 
 import asyncio
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -16,6 +16,7 @@ from typing import Any, Literal
 from pydantic import JsonValue
 
 from z2mify.errors import CommandTimeout, Z2MError
+from z2mify.exposes import BinaryExpose, Expose, NumericExpose, same_value
 
 type Expectation = Callable[[Any], bool]
 type Command = Literal["set", "get"]
@@ -125,23 +126,22 @@ class LiveEntity:
                 waiter.future.set_result(None)
 
 
-def expect_reported(
-    payload: Mapping[str, JsonValue], *, toggled: Collection[str] = ()
-) -> dict[str, Expectation]:
-    """Expect every key to be reported with the value that was sent.
-
-    Structured values and toggles only have to be reported: Zigbee2MQTT may
-    answer a colour in another colour space, and a toggle's outcome depends on
-    the state before it. `toggled` names keys whose value is a device-specific
-    toggle command.
-    """
-    expect: dict[str, Expectation] = {}
-    for key, wanted in payload.items():
-        if key in toggled or isinstance(wanted, dict | list) or _is_toggle(wanted):
-            expect[key] = _present
-        else:
-            expect[key] = expect_value(wanted)
-    return expect
+def expect_reported(wanted: JsonValue, expose: Expose | None) -> Expectation:
+    # A toggle depends on the previous state. A colour may be reported in
+    # another colour space. In both cases only a fresh report is required.
+    if isinstance(wanted, dict | list) or _is_toggle(wanted):
+        return _present
+    match expose:
+        case BinaryExpose(value_toggle=toggle) if toggle is not None:
+            if same_value(wanted, toggle):
+                return _present
+        case NumericExpose(presets=presets) if isinstance(wanted, str):
+            for preset in presets:
+                if preset.name == wanted:
+                    by_name = expect_value(wanted)
+                    by_value = expect_value(preset.value)
+                    return lambda actual: by_name(actual) or by_value(actual)
+    return expect_value(wanted)
 
 
 def expect_value(wanted: object) -> Expectation:
@@ -149,7 +149,7 @@ def expect_value(wanted: object) -> Expectation:
         return lambda actual: (
             isinstance(actual, str) and actual.upper() == wanted.upper()
         )
-    return lambda actual: bool(actual == wanted)
+    return lambda actual: same_value(actual, wanted)
 
 
 def _is_toggle(wanted: object) -> bool:

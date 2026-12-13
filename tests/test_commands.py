@@ -11,7 +11,7 @@ from z2mify import (
     Switch,
     Z2MError,
 )
-from z2mify.testing import FakeZ2M, numeric, switch
+from z2mify.testing import FakeZ2M, light, numeric, switch
 
 PLUG = "arbeitszimmer/schreibtisch-steckdose"
 WALL = "kueche/wandschalter"
@@ -170,6 +170,41 @@ async def test_groups_share_light_controls(fake: FakeZ2M) -> None:
     assert fake.commands[0] == ("wohnzimmer", "set", {"state": "ON", "brightness": 254})
 
 
+async def test_endpoint_sensors_preserve_group_controls() -> None:
+    fake = FakeZ2M()
+    fake.add_device(
+        "module",
+        exposes=[switch(), light(), numeric("co2", endpoint="left")],
+        endpoints={"1": {"name": "left"}},
+    )
+    fake.add_group("room", ["module"])
+    async with fake.client() as client:
+        group = client.group("room")
+        await group.switch.on()
+        await group.light.turn_off()
+    assert fake.commands == [
+        ("room", "set", {"state": "ON"}),
+        ("room", "set", {"state": "OFF"}),
+    ]
+
+
+async def test_group_prefers_endpoint_controls_per_kind() -> None:
+    fake = FakeZ2M()
+    readonly = switch(endpoint="left")
+    readonly["features"][0]["access"] = 1
+    fake.add_device(
+        "module",
+        exposes=[switch(), light(), readonly],
+        endpoints={"1": {"name": "left"}},
+    )
+    fake.add_group("room", ["module"])
+    async with fake.client() as client:
+        group = client.group("room")
+        assert not group.has(Switch)
+        await group.light.turn_off()
+    assert fake.commands == [("room", "set", {"state": "OFF"})]
+
+
 async def test_group_toggle_is_confirmed_in_any_case(fake: FakeZ2M) -> None:
     async with fake.client() as z2m:
         group = z2m.group("wohnzimmer")
@@ -202,6 +237,20 @@ async def test_device_specific_toggle_values_are_confirmed_by_any_report() -> No
         await fake.report("relais", {"level": 3})
         async with asyncio.timeout(1):
             await confirmation
+
+
+async def test_raw_set_confirms_preset_and_other_keys(fake: FakeZ2M) -> None:
+    fake.respond_to_commands = False
+    async with fake.client() as client, asyncio.TaskGroup() as tasks:
+        command: dict[str, str | int] = {"color_temp": "warmest", "brightness": 127}
+        confirmation = tasks.create_task(client.device(LAMP).set(command, confirm=True))
+        await fake.settle()
+        await fake.report(LAMP, {"color_temp": 500})
+        assert not confirmation.done()
+        await fake.report(LAMP, {"brightness": 127})
+        async with asyncio.timeout(1):
+            await confirmation
+    assert fake.commands == [(LAMP, "set", command)]
 
 
 async def test_raw_set_validates_known_keys(fake: FakeZ2M) -> None:

@@ -236,12 +236,9 @@ def keyed(expose: Expose, *, endpoint: str | None = None) -> Iterator[Expose]:
         yield from keyed(feature, endpoint=expose.endpoint)
 
 
-def is_declared_toggle(expose: Expose | None, value: JsonValue) -> bool:
-    match expose:
-        case BinaryExpose(value_toggle=toggle) if toggle is not None:
-            return bool(value == toggle)
-        case _:
-            return False
+def same_value(left: object, right: object) -> bool:
+    # JSON true and 1 compare equal in Python but are distinct Zigbee values.
+    return left == right and isinstance(left, bool) == isinstance(right, bool)
 
 
 def validate_write(expose: Expose, value: JsonValue) -> None:
@@ -257,10 +254,7 @@ def validate_write(expose: Expose, value: JsonValue) -> None:
             _validate_numeric(expose, value)
         case BinaryExpose(value_on=on, value_off=off, value_toggle=toggle):
             allowed = [v for v in (on, off, toggle) if v is not None]
-            if not any(
-                value == v and isinstance(value, bool) == isinstance(v, bool)
-                for v in allowed
-            ):
+            if not any(same_value(value, v) for v in allowed):
                 raise ValueError(f"{expose.key!r} accepts {allowed}, got {value!r}")
         case EnumExpose(values=values) if values and value not in values:
             raise ValueError(f"{expose.key!r} accepts {list(values)}, got {value!r}")

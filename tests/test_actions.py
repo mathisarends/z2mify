@@ -46,6 +46,34 @@ async def test_live_actions_repeat_independently_of_property_changes(
     assert first.model_dump(mode="json") == restored.model_dump(mode="json")
 
 
+async def test_custom_action_keys_are_transient_only_on_the_advertising_device() -> (
+    None
+):
+    fake = FakeZ2M()
+    fake.add_device(
+        "remote",
+        exposes=[
+            {
+                "type": "enum",
+                "name": "action",
+                "property": "gesture_left",
+                "endpoint": "left",
+                "access": 1,
+                "values": ["hold"],
+            }
+        ],
+    )
+    fake.add_device("other")
+    async with fake.client() as client:
+        actions = client.events(Action)
+        await fake.report("remote", {"gesture_left": "hold"})
+        await fake.report("remote", {"battery": 75})
+        await fake.report("other", {"gesture_left": "persistent"})
+    assert [e.action async for e in actions if isinstance(e, Action)] == ["hold"]
+    assert fake.state("remote") == {"battery": 75}
+    assert fake.state("other") == {"gesture_left": "persistent"}
+
+
 async def test_retained_action_does_not_trigger_on_connect_or_reconnect(
     bridge_devices: list[dict[str, Any]],
 ) -> None:
