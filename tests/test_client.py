@@ -184,8 +184,7 @@ async def test_loads_valid_entries_alongside_malformed_entries(
     fake.publish(
         "zigbee2mqtt/bridge/devices",
         b'[{"ieee_address":"0x0000000000000001","friendly_name":"valid"},'
-        b'null,{"ieee_address":"0x0000000000000002","friendly_name":"invalid",'
-        b'"definition":{"exposes":[{"type":[]}]}}]',
+        b'null,{"ieee_address":"0x0000000000000002","friendly_name":[]}]',
         retain=True,
     )
     fake.publish(

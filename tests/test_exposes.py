@@ -17,6 +17,7 @@ from z2mify.exposes import (
     UnknownExpose,
     keyed,
     parse_exposes,
+    salvage_exposes,
     validate_write,
 )
 
@@ -131,6 +132,48 @@ def test_unknown_exposes_keep_their_type_and_features() -> None:
     assert unknown.type == "hologram"
     assert _parse({"type": "lock"}).type is ExposeType.LOCK
     assert [e.key for e in keyed(unknown)] == ["label"]
+
+
+def test_salvages_everything_around_malformed_exposes() -> None:
+    color = {
+        "type": "composite",
+        "name": "color_xy",
+        "property": "color",
+        "features": [
+            {"type": "numeric", "name": "x", "property": "x"},
+            {"type": "numeric", "name": "y", "property": "y", "presets": None},
+        ],
+    }
+    errors: list[Any] = []
+
+    exposes = salvage_exposes(
+        [
+            {"type": "numeric", "property": "power"},
+            {"type": "numeric", "property": "energy", "value_min": "low"},
+            {
+                "type": "light",
+                "features": [{"type": "binary", "property": "state"}, color],
+            },
+            {"type": "light", "label": [], "features": [color]},
+            "temperature",
+        ],
+        on_malformed=errors.append,
+    )
+
+    power, light = exposes
+    assert power.key == "power"
+    assert isinstance(light, LightExpose)
+    state, salvaged_color = light.features
+    assert state.key == "state"
+    assert isinstance(salvaged_color, CompositeExpose)
+    assert [f.key for f in salvaged_color.features] == ["x"]
+    assert [e.errors()[0]["loc"][-1] for e in errors] == [
+        "value_min",
+        "presets",
+        "presets",
+        "label",
+        "unknown",
+    ]
 
 
 @pytest.mark.parametrize("value", [0, 254, 100.5, "warmest"])

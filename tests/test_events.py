@@ -20,6 +20,7 @@ from z2mify import (
     DeviceAdded,
     DeviceRemoved,
     DeviceRenamed,
+    DeviceUpdated,
     Event,
     Illuminance,
     Light,
@@ -341,6 +342,28 @@ async def test_streams_registry_changes(fake: FakeZ2M) -> None:
     ]
 
 
+async def test_streams_the_capabilities_of_a_joining_device(fake: FakeZ2M) -> None:
+    async with fake.client() as z2m:
+        stream = z2m.events(DeviceAdded, DeviceUpdated)
+        fake.add_device("keller/klima", interview_completed=False, definition=None)
+        await fake.settle()
+        fake.update_device(
+            "keller/klima", exposes=[numeric("temperature")], interview_completed=True
+        )
+        await fake.report("keller/klima", {"temperature": 12})
+
+        added, updated = await _drain(stream)
+
+    assert isinstance(added, DeviceAdded)
+    assert not added.device.has(Temperature)
+    assert isinstance(updated, DeviceUpdated)
+    assert updated.device.usable
+    assert updated.device.temperature.value == 12
+    restored = TypeAdapter(AnyEvent).validate_json(updated.model_dump_json())
+    assert isinstance(restored, DeviceUpdated)
+    assert restored.device.temperature.value is None
+
+
 async def test_streams_end_when_the_client_closes(fake: FakeZ2M) -> None:
     async with fake.client() as z2m:
         stream = z2m.events()
@@ -450,7 +473,7 @@ def _describe(event: AnyEvent) -> str:
             return f"{device.name}: {capability.name} = {new}"
         case AvailabilityChanged(device, available):
             return f"{device.name} available={available}"
-        case DeviceAdded(device) | DeviceRemoved(device):
+        case DeviceAdded(device) | DeviceRemoved(device) | DeviceUpdated(device):
             return f"{event.type}: {device.name}"
         case DeviceRenamed(device, old_name):
             return f"{old_name} -> {device.name}"

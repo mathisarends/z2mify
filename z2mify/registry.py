@@ -37,10 +37,11 @@ from z2mify.events import (
     DeviceAdded,
     DeviceRemoved,
     DeviceRenamed,
+    DeviceUpdated,
     StateReported,
     ValueChanged,
 )
-from z2mify.exposes import Expose
+from z2mify.exposes import salvage_exposes
 from z2mify.live import Commander, LiveEntity, parse_availability
 from z2mify.rooms import RoomResolver, resolve_room
 
@@ -57,7 +58,7 @@ class _Definition(BaseModel):
     model: str | None = None
     vendor: str | None = None
     description: str | None = None
-    exposes: list[Expose] = Field(default_factory=list)
+    exposes: list[object] = Field(default_factory=list)
 
 
 class _BridgeEndpoint(BaseModel):
@@ -186,37 +187,20 @@ class Registry:
 
     def apply_devices(self, payload: object, at: datetime) -> list[AnyEvent]:
         entries = _ENTRIES.validate_python(payload)
-        previous = self._devices
         devices: dict[str, Device] = {}
         device_entries: dict[str, object] = {}
         for entry in entries:
-            try:
-                parsed = _BridgeDevice.model_validate(entry)
-            except ValidationError as error:
-                logger.warning("Skipping malformed device entry: %s", error)
-                continue
-            ieee = normalize_ieee(parsed.ieee_address)
-            device_entries[ieee] = entry
-            old = previous.get(ieee)
-            if old is not None and self._device_entries.get(ieee) == entry:
-                devices[ieee] = old
-            else:
-                devices[ieee] = self._build_device(parsed, ieee)
+            device = self._read_device(entry)
+            if device is not None:
+                devices[device.ieee] = device
+                device_entries[device.ieee] = entry
 
         if entries and not devices:
             return []
 
-        events: list[AnyEvent] = []
-        for ieee, device in devices.items():
-            old = previous.get(ieee)
-            if old is None:
-                events.append(DeviceAdded(at=at, device=device))
-            elif old.name != device.name:
-                events.append(DeviceRenamed(at=at, device=device, old_name=old.name))
-        for ieee, device in previous.items():
-            if ieee not in devices:
-                self._device_live.pop(ieee).detach()
-                events.append(DeviceRemoved(at=at, device=device))
+        events = _registry_changes(self._devices, devices, at)
+        for ieee in self._devices.keys() - devices.keys():
+            self._device_live.pop(ieee).detach()
 
         self._devices = devices
         self._device_entries = device_entries
@@ -343,6 +327,22 @@ class Registry:
             ]
         return []
 
+    def _read_device(self, entry: object) -> Device | None:
+        try:
+            parsed = _BridgeDevice.model_validate(entry)
+        except ValidationError as error:
+            logger.warning("Skipping malformed device entry: %s", error)
+            match entry:
+                case {"ieee_address": str(address)}:
+                    # A malformed entry is no evidence that the device left.
+                    return self._devices.get(normalize_ieee(address))
+            return None
+        ieee = normalize_ieee(parsed.ieee_address)
+        known = self._devices.get(ieee)
+        if known is not None and self._device_entries.get(ieee) == entry:
+            return known
+        return self._build_device(parsed, ieee)
+
     def _build_device(self, parsed: _BridgeDevice, ieee: str) -> Device:
         live = self._device_live.get(ieee)
         if live is None:
@@ -351,7 +351,13 @@ class Registry:
             )
         live.name = parsed.friendly_name
         definition = parsed.definition or _Definition()
-        capabilities, raw = build_capabilities(definition.exposes)
+        exposes = salvage_exposes(
+            definition.exposes,
+            on_malformed=lambda error: logger.warning(
+                "Skipping malformed expose of %r: %s", parsed.friendly_name, error
+            ),
+        )
+        capabilities, raw = build_capabilities(exposes)
         device = Device(
             name=parsed.friendly_name,
             ieee=ieee,
@@ -365,7 +371,7 @@ class Registry:
             disabled=parsed.disabled,
             capabilities=tuple(c.bound(live) for c in capabilities),
             raw_features=tuple(r.bound(live) for r in raw),
-            exposes=tuple(definition.exposes),
+            exposes=tuple(exposes),
         )
         device._live = live
         device._endpoint_names = {
@@ -413,6 +419,41 @@ class Registry:
         by_name: dict[str, Device | Group] = {g.name: g for g in groups.values()}
         by_name.update({d.name: d for d in self._devices.values()})
         self._by_name = by_name
+
+
+def _registry_changes(
+    previous: Mapping[str, Device], devices: Mapping[str, Device], at: datetime
+) -> list[AnyEvent]:
+    events: list[AnyEvent] = []
+    for ieee, device in devices.items():
+        old = previous.get(ieee)
+        if old is None:
+            events.append(DeviceAdded(at=at, device=device))
+            continue
+        renamed = old.name != device.name
+        if renamed:
+            events.append(DeviceRenamed(at=at, device=device, old_name=old.name))
+        if _updated(old, device, renamed=renamed):
+            events.append(DeviceUpdated(at=at, device=device))
+    events.extend(
+        DeviceRemoved(at=at, device=device)
+        for ieee, device in previous.items()
+        if ieee not in devices
+    )
+    return events
+
+
+def _updated(old: Device, device: Device, *, renamed: bool) -> bool:
+    if old is device:
+        return False
+    # `bridge/devices` also repeats on changes no `Device` field shows, such as
+    # bindings. A rename usually moves the room, which `DeviceRenamed` covers.
+    covered = {"name", "room"} if renamed else set()
+    return any(
+        getattr(old, field) != getattr(device, field)
+        for field in Device.model_fields
+        if field not in covered
+    )
 
 
 def _actions(report: StateReported) -> Iterator[Action]:
