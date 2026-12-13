@@ -12,6 +12,7 @@ from z2mify import (
     BridgeStateChanged,
     Decoder,
     DeviceAdded,
+    MessageSkipped,
     Occupancy,
     StateReported,
     Switch,
@@ -19,6 +20,7 @@ from z2mify import (
     ValueChanged,
     Z2MError,
 )
+from z2mify.testing import numeric
 
 KLIMA = "arbeitszimmer/klima"
 MOTION = "arbeitszimmer/bewegung"
@@ -236,7 +238,9 @@ def test_bridge_state_is_unknown_until_reported(
 ) -> None:
     decoder = Decoder()
 
-    assert decoder.feed("zigbee2mqtt/bridge/state", b'{"state": "x"}', at=AT) == []
+    (skipped,) = decoder.feed("zigbee2mqtt/bridge/state", b'{"state": "x"}', at=AT)
+
+    assert isinstance(skipped, MessageSkipped)
     assert decoder.bridge_online is None
     assert "Unknown bridge state" in caplog.text
 
@@ -267,9 +271,59 @@ def test_logs_and_skips_malformed_payloads(
     decoder = Decoder()
     decoder.feed("zigbee2mqtt/bridge/devices", _encode(bridge_devices), at=AT)
 
-    assert decoder.feed(f"zigbee2mqtt/{KLIMA}", b"{not json", at=AT) == []
-    assert decoder.feed(f"zigbee2mqtt/{KLIMA}/availability", b"maybe", at=AT) == []
-    assert caplog.text.count("Skipping malformed payload") == 2
+    state, availability = f"zigbee2mqtt/{KLIMA}", f"zigbee2mqtt/{KLIMA}/availability"
+
+    events = [
+        *decoder.feed(state, b"{not json", at=AT),
+        *decoder.feed(state, b"[21.5]", at=AT, retained=True),
+        *decoder.feed(availability, b"maybe", at=AT),
+    ]
+
+    skipped = [e for e in events if isinstance(e, MessageSkipped)]
+    assert [(e.topic, e.retained) for e in skipped] == [
+        (state, False),
+        (state, True),
+        (availability, False),
+    ]
+    assert skipped[1].error == "Expected a JSON object, got list"
+    assert events == skipped
+    assert caplog.text.count("Skipping malformed payload") == 3
+
+
+def test_reports_what_is_left_out_of_the_registry() -> None:
+    decoder = Decoder()
+    sensor = {
+        "ieee_address": "0x0000000000000001",
+        "friendly_name": "sensor",
+        "definition": {
+            "exposes": [numeric("temperature"), {**numeric("x"), "presets": None}]
+        },
+    }
+    devices = "zigbee2mqtt/bridge/devices"
+
+    events = [
+        *decoder.feed(devices, _encode([sensor, {"friendly_name": "y"}]), at=AT),
+        *decoder.feed("zigbee2mqtt/bridge/groups", _encode([None]), at=AT),
+    ]
+    repeated = decoder.feed(devices, _encode([sensor]), at=AT)
+
+    assert [(e.topic, e.error) for e in events if isinstance(e, MessageSkipped)] == [
+        (
+            devices,
+            "Malformed expose of 'sensor': "
+            "numeric.presets: Input should be a valid tuple",
+        ),
+        (devices, "Malformed device entry: ieee_address: Field required"),
+        (
+            "zigbee2mqtt/bridge/groups",
+            "Malformed group entry: Input should be a valid dictionary or "
+            "instance of _BridgeGroup",
+        ),
+    ]
+    assert [type(e) for e in events if not isinstance(e, MessageSkipped)] == [
+        DeviceAdded
+    ]
+    assert repeated == []
 
 
 def test_uses_a_custom_base_topic(bridge_devices: list[dict[str, Any]]) -> None:

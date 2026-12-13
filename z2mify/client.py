@@ -237,7 +237,9 @@ class Z2M(Commander):
         Positional filters are capability classes (only `ValueChanged` for
         them) or event classes. All filters combine with AND. `feature=`
         selects reports containing that MQTT property, including repeated
-        values.
+        values. Together with `ValueChanged` or a capability class it selects
+        the changes of capabilities reading that property, and with `Action`
+        the gestures it reports.
         """
         event_filter = EventFilter.build(
             kinds,
