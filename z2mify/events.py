@@ -57,6 +57,7 @@ class EventType(StrEnum):
     DEVICE_ADDED = "device_added"
     DEVICE_REMOVED = "device_removed"
     DEVICE_RENAMED = "device_renamed"
+    DEVICE_UPDATED = "device_updated"
     CONNECTION_LOST = "connection_lost"
     CONNECTION_RESTORED = "connection_restored"
     BRIDGE_STATE_CHANGED = "bridge_state_changed"
@@ -302,6 +303,19 @@ class DeviceRenamed(_DeviceEvent):
     old_name: str
 
 
+class DeviceUpdated(_DeviceEvent):
+    """What Zigbee2MQTT says about a known device changed, other than its name.
+
+    A device that joins is added before its interview finishes, so its
+    capabilities often arrive with this event. `device` carries them; a
+    `Device` from before the event keeps its old ones.
+    """
+
+    __match_args__ = ("device",)
+
+    type: Literal[EventType.DEVICE_UPDATED] = EventType.DEVICE_UPDATED
+
+
 class ConnectionLost(Event):
     """The broker connection dropped; `reason` is the error that ended it."""
 
@@ -354,6 +368,7 @@ type AnyEvent = Annotated[
     | DeviceAdded
     | DeviceRemoved
     | DeviceRenamed
+    | DeviceUpdated
     | ConnectionLost
     | ConnectionRestored
     | Resynced

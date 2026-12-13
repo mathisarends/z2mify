@@ -19,6 +19,7 @@ from z2mify import (
     DeviceRemoved,
     DeviceRenamed,
     DeviceType,
+    DeviceUpdated,
     ExposeType,
     Humidity,
     Illuminance,
@@ -403,6 +404,68 @@ def test_diffs_device_lists(bridge_devices: list[dict[str, Any]]) -> None:
         "arbeitszimmer/bewegung"
     )
     assert kept.name == "flur/tuer"
+
+
+def test_reports_updated_devices_once_their_entry_changes(
+    bridge_devices: list[dict[str, Any]],
+) -> None:
+    registry = Registry(commander=None, rooms=None)
+    (entry,) = [d for d in bridge_devices if d["friendly_name"] == KLIMA]
+    others = [d for d in bridge_devices if d is not entry]
+    joined = {**entry, "interview_completed": False, "definition": None}
+    registry.apply_devices([*others, joined], AT)
+    before = registry.device(ieee=entry["ieee_address"])
+
+    updated = registry.apply_devices(bridge_devices, AT)
+    rebound = {**entry, "network_address": 4711}
+    unchanged = registry.apply_devices([*others, rebound], AT)
+    moved = registry.apply_devices([*others, {**entry, "friendly_name": "a/b"}], AT)
+    both = registry.apply_devices(
+        [*others, {**entry, "friendly_name": "c/d", "disabled": True}], AT
+    )
+
+    (event,) = updated
+    assert isinstance(event, DeviceUpdated)
+    assert before.capabilities == ()
+    assert event.device.capabilities != ()
+    assert event.device.usable
+    assert unchanged == []
+    assert [type(e) for e in moved] == [DeviceRenamed]
+    assert [type(e) for e in both] == [DeviceRenamed, DeviceUpdated]
+
+
+def test_keeps_devices_with_malformed_exposes(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    registry = Registry(commander=None, rooms=None)
+    definition = {"exposes": [numeric("temperature"), {**numeric("x"), "access": "r"}]}
+    entry = {
+        "ieee_address": "0x0000000000000001",
+        "friendly_name": "sensor",
+        "definition": definition,
+    }
+
+    (added,) = registry.apply_devices([entry], AT)
+
+    assert isinstance(added, DeviceAdded)
+    assert added.device.has(Temperature)
+    assert not added.device.has_feature("x")
+    assert "Skipping malformed expose of 'sensor'" in caplog.text
+
+
+def test_keeps_known_devices_while_their_entry_is_malformed(
+    bridge_devices: list[dict[str, Any]], registry: Registry
+) -> None:
+    broken = [
+        {**d, "supported": "perhaps"} if d["friendly_name"] == KLIMA else d
+        for d in bridge_devices
+    ]
+    klima = registry.device(KLIMA)
+
+    assert registry.apply_devices(broken, AT) == []
+    assert registry.device(KLIMA) is klima
+    assert registry.apply_devices(bridge_devices, AT) == []
+    assert registry.device(KLIMA).has(Temperature)
 
 
 def test_skips_malformed_entries(bridge_devices: list[dict[str, Any]]) -> None:

@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `DeviceUpdated` joins `AnyEvent` when the metadata, exposes or capabilities of
+  a known device change, e.g. when a joining device finishes its interview.
+  Update exhaustive matches to handle the new event.
+- `FakeZ2M.update_device()` changes the exposes and other registry fields of a
+  device.
+
+### Fixed
+
+- A malformed expose no longer drops its whole device. It is logged and left
+  out, including inside lights and other nested exposes.
+- A known device stays when its entry in `bridge/devices` is malformed, instead
+  of being reported as removed.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added

@@ -161,7 +161,9 @@ typed the same way (`NumericExpose`, `BinaryExpose`, `LightExpose`, … on an
 Units, ranges and enum values come from the expose and stay on the capability,
 for example `lamp.light.brightness_range == (0, 254)`. Multi-endpoint devices
 get one capability per endpoint: `wall.switches["left"]`. Exposes without a
-typed capability are kept in `device.raw_features`, so nothing is lost.
+typed capability are kept in `device.raw_features`, so nothing is lost. An
+expose that does not follow Zigbee2MQTT's schema is logged and left out; the
+rest of the device keeps working.
 
 ### Thermostats and HVAC
 
@@ -298,6 +300,7 @@ unsubscribe = z2m.on(Contact, handler)  # sync or async handler
 | `ValueChanged` | a capability value changes (`device`, `capability`, `old`, `new`, `at`) |
 | `AvailabilityChanged` | a device goes online or offline |
 | `DeviceAdded` / `DeviceRemoved` / `DeviceRenamed` | the registry changes |
+| `DeviceUpdated` | a known device changes otherwise, e.g. gains capabilities |
 | `ConnectionLost` / `ConnectionRestored` | the broker connection drops (`reason`) or returns |
 | `Resynced` | the broker replayed the retained messages after a reconnect |
 | `BridgeStateChanged` | Zigbee2MQTT itself goes online or offline (`online`) |
@@ -344,6 +347,12 @@ Device events carry `device_state`, the device's state right after the event,
 so a queued event still shows the values it was emitted with. Serialized device
 and capability fields use the same snapshot. `event.device` is the live device:
 it reads the current state and sends commands.
+
+Zigbee2MQTT lists a joining device before its interview finishes. `DeviceAdded`
+then carries a device without capabilities, and `DeviceUpdated` follows once
+they are known. Handle both to notice every device with a capability. A
+`Device` you kept from before shows its old metadata and capabilities, so
+replace it with `event.device`.
 
 Filter with capability or event classes as positional arguments, and with
 `device=`, `room=`, `group=` and `event=`. Filters combine with AND.

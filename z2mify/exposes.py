@@ -14,7 +14,7 @@ Types Zigbee2MQTT adds later parse as `UnknownExpose` instead of failing.
 See https://www.zigbee2mqtt.io/guide/usage/exposes.html for the format.
 """
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from enum import IntFlag, StrEnum
 from math import isclose, isfinite
 from typing import Annotated, Any, Literal
@@ -27,6 +27,7 @@ from pydantic import (
     JsonValue,
     Tag,
     TypeAdapter,
+    ValidationError,
 )
 
 from z2mify.errors import CapabilityNotWritable
@@ -199,12 +200,42 @@ for _model in (
 ):
     _model.model_rebuild()
 
+_EXPOSE: TypeAdapter[Expose] = TypeAdapter(Expose)
 _EXPOSES: TypeAdapter[list[Expose]] = TypeAdapter(list[Expose])
 
 
 def parse_exposes(raw: Iterable[Any]) -> list[Expose]:
     """Validate raw `definition.exposes` entries into typed exposes."""
     return _EXPOSES.validate_python(list(raw))
+
+
+def salvage_exposes(
+    raw: Iterable[object], *, on_malformed: Callable[[ValidationError], None]
+) -> list[Expose]:
+    """Like `parse_exposes`, but leaves out malformed entries instead of raising.
+
+    A malformed feature inside a light or climate costs only that feature.
+    """
+    salvaged = (_salvage(entry, on_malformed) for entry in raw)
+    return [expose for expose in salvaged if expose is not None]
+
+
+def _salvage(
+    entry: object, on_malformed: Callable[[ValidationError], None]
+) -> Expose | None:
+    try:
+        return _EXPOSE.validate_python(entry)
+    except ValidationError as error:
+        reason = error
+    match entry:
+        case {"features": list(features), **fields}:
+            valid = salvage_exposes(features, on_malformed=on_malformed)
+            try:
+                return _EXPOSE.validate_python({**fields, "features": valid})
+            except ValidationError as error:
+                reason = error
+    on_malformed(reason)
+    return None
 
 
 def _features_of(expose: Expose) -> tuple[Expose, ...]:

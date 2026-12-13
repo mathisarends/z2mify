@@ -107,17 +107,24 @@ class FakeZ2M(Transport):
                 "supported": True,
                 "disabled": False,
                 "interview_completed": True,
-                "definition": {
-                    "model": model,
-                    "vendor": vendor,
-                    "description": f"{vendor} {model}",
-                    "exposes": list(exposes),
-                },
+                "definition": _definition(model, vendor, exposes),
                 **entry,
             }
         )
         self._publish_devices()
         return ieee
+
+    def update_device(
+        self, name: str, *, exposes: Sequence[Payload] | None = None, **entry: Any
+    ) -> None:
+        """Change a device's `bridge/devices` entry, e.g. when its interview ends."""
+        for device in self._devices:
+            if device["friendly_name"] == name:
+                if exposes is not None:
+                    definition = device.get("definition") or _definition()
+                    device["definition"] = {**definition, "exposes": list(exposes)}
+                device.update(entry)
+        self._publish_devices()
 
     def remove_device(self, name: str) -> None:
         self._devices = [d for d in self._devices if d["friendly_name"] != name]
@@ -434,6 +441,17 @@ def light(
             }
         )
     return {"type": "light", "features": features}
+
+
+def _definition(
+    model: str = "fake", vendor: str = "z2mify", exposes: Sequence[Payload] = ()
+) -> Payload:
+    return {
+        "model": model,
+        "vendor": vendor,
+        "description": f"{vendor} {model}",
+        "exposes": list(exposes),
+    }
 
 
 def _advertised_actions(device: Payload) -> set[str]:
