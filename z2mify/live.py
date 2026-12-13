@@ -16,7 +16,13 @@ from typing import Any, Literal
 from pydantic import JsonValue
 
 from z2mify.errors import CommandTimeout, Z2MError
-from z2mify.exposes import BinaryExpose, Expose, NumericExpose, same_value
+from z2mify.exposes import (
+    BinaryExpose,
+    EnumExpose,
+    Expose,
+    NumericExpose,
+    same_value,
+)
 
 type Expectation = Callable[[Any], bool]
 type Command = Literal["set", "get"]
@@ -24,6 +30,7 @@ type Command = Literal["set", "get"]
 
 # Zigbee2MQTT lower-cases `state` commands, so `toggle` is as valid as `TOGGLE`.
 _TOGGLE = "toggle"
+_STOP = "stop"
 
 
 @dataclass(eq=False)
@@ -129,12 +136,15 @@ class LiveEntity:
 def expect_reported(wanted: JsonValue, expose: Expose | None) -> Expectation:
     # A toggle depends on the previous state. A colour may be reported in
     # another colour space. In both cases only a fresh report is required.
-    if isinstance(wanted, dict | list) or _is_toggle(wanted):
+    if isinstance(wanted, dict | list) or _is_command(wanted, _TOGGLE):
         return _present
     match expose:
         case BinaryExpose(value_toggle=toggle) if toggle is not None:
             if same_value(wanted, toggle):
                 return _present
+        case EnumExpose(name="state") if _is_command(wanted, _STOP):
+            # A stopped cover reports where it stands, as `OPEN` or `CLOSE`.
+            return _present
         case NumericExpose(presets=presets) if isinstance(wanted, str):
             for preset in presets:
                 if preset.name == wanted:
@@ -152,8 +162,8 @@ def expect_value(wanted: object) -> Expectation:
     return lambda actual: same_value(actual, wanted)
 
 
-def _is_toggle(wanted: object) -> bool:
-    return isinstance(wanted, str) and wanted.lower() == _TOGGLE
+def _is_command(wanted: object, command: str) -> bool:
+    return isinstance(wanted, str) and wanted.lower() == command
 
 
 def _present(_: object) -> bool:

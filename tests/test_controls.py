@@ -40,7 +40,8 @@ async def test_binary_and_enum_covers_use_distinct_endpoint_commands(
         await west.set_position(65, confirm=True)
         await west.set_tilt(15, confirm=True)
         assert west.value == CoverState(state="OPEN", position=65, tilt=15)
-        await west.stop()
+        await west.stop(confirm=True)
+        assert west.state == "OPEN"
         await east.close(confirm=True)
         assert east.state == "CLOSE"
         with pytest.raises(CapabilityNotWritable):

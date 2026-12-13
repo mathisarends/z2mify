@@ -253,6 +253,40 @@ async def test_raw_set_confirms_preset_and_other_keys(fake: FakeZ2M) -> None:
     assert fake.commands == [(LAMP, "set", command)]
 
 
+async def test_raw_set_confirms_without_unreported_options(fake: FakeZ2M) -> None:
+    fake.respond_to_commands = False
+    command: dict[str, str | int] = {"state": "ON", "transition": 2}
+    async with fake.client() as client, asyncio.TaskGroup() as tasks:
+        for name in (LAMP, "wohnzimmer"):
+            target = client.device(LAMP) if name == LAMP else client.group(name)
+            confirmation = tasks.create_task(target.set(command, confirm=True))
+            await fake.settle()
+            assert not confirmation.done()
+            await fake.report(name, {"state": "ON"})
+            async with asyncio.timeout(1):
+                await confirmation
+    assert [payload for *_, payload in fake.commands] == [command, command]
+
+
+async def test_raw_set_confirms_unadvertised_keys_on_their_own(fake: FakeZ2M) -> None:
+    async with fake.client(command_timeout=0.05) as client:
+        lamp = client.device(LAMP)
+        await lamp.set({"hidden": 1}, confirm=True)
+        fake.respond_to_commands = False
+        with pytest.raises(CommandTimeout, match="hidden"):
+            await lamp.set({"hidden": 2}, confirm=True)
+
+
+async def test_write_only_commands_cannot_be_confirmed(fake: FakeZ2M) -> None:
+    async with fake.client() as client:
+        lamp = client.device(LAMP)
+        with pytest.raises(ValueError, match="effect"):
+            await lamp.set({"effect": "blink"}, confirm=True)
+        assert fake.commands == []
+        await lamp.set({"effect": "blink"})
+    assert fake.commands == [(LAMP, "set", {"effect": "blink"})]
+
+
 async def test_raw_set_validates_known_keys(fake: FakeZ2M) -> None:
     async with fake.client() as z2m:
         presence = z2m.device(PRESENCE)

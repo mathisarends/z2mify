@@ -2,7 +2,6 @@ import asyncio
 import json
 import logging
 import secrets
-import warnings
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from types import TracebackType
@@ -31,10 +30,6 @@ from z2mify.transport import BrokerAddress, Message, MqttTransport, Session, Tra
 
 logger = logging.getLogger(__name__)
 
-_INCLUDE_UNCHANGED_DEPRECATED = (
-    "include_unchanged is deprecated; subscribe to StateReported, which is "
-    "emitted for every state message"
-)
 # After `bridge/devices` arrives, wait this long at most for `bridge/groups`
 # and the end of the retained burst, so callers start with a full cache.
 _SETTLE_SECONDS = 2.0
@@ -222,20 +217,15 @@ class Z2M(Commander):
         group: str | Group | None = None,
         feature: str | None = None,
         event: type[Event] | tuple[type[Event], ...] | None = None,
-        include_unchanged: bool = False,
         maxsize: int = 1000,
     ) -> EventStream:
         """Stream events, filtered on the way in.
 
         Positional filters are capability classes (only `ValueChanged` for
-        them) or event classes. All filters combine with AND. A
-        `ValueChanged` whose value did not change is skipped unless the
-        deprecated `include_unchanged` is set; `StateReported` covers every
-        message. `feature=` selects reports containing that MQTT property,
-        including repeated values.
+        them) or event classes. All filters combine with AND. `feature=`
+        selects reports containing that MQTT property, including repeated
+        values.
         """
-        if include_unchanged:
-            warnings.warn(_INCLUDE_UNCHANGED_DEPRECATED, DeprecationWarning, 2)
         event_filter = EventFilter.build(
             kinds,
             device=device,
@@ -243,7 +233,6 @@ class Z2M(Commander):
             group=group,
             feature=feature,
             event=event,
-            include_unchanged=include_unchanged,
         )
         return self._bus.stream(event_filter, maxsize)
 
@@ -256,14 +245,11 @@ class Z2M(Commander):
         room: str | None = None,
         group: str | Group | None = None,
         feature: str | None = None,
-        include_unchanged: bool = False,
     ) -> Callable[[], None]:
         """Call `handler` (sync or async) for matching events.
 
         Returns a function that unsubscribes the handler.
         """
-        if include_unchanged:
-            warnings.warn(_INCLUDE_UNCHANGED_DEPRECATED, DeprecationWarning, 2)
         if kinds is None:
             kinds = ()
         elif not isinstance(kinds, tuple):
@@ -274,7 +260,6 @@ class Z2M(Commander):
             room=room,
             group=group,
             feature=feature,
-            include_unchanged=include_unchanged,
         )
         return self._bus.subscribe(event_filter, handler)
 
