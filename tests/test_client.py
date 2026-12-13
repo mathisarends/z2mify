@@ -141,6 +141,30 @@ async def test_raises_connection_failed_when_the_broker_is_down(fake: FakeZ2M) -
         await fake.client().connect()
 
 
+async def test_waits_for_the_broker_and_the_registry_without_a_ready_timeout() -> None:
+    fake = FakeZ2M(publish_registry=False)
+    fake.online = False
+    z2m = fake.client(ready_timeout=None)
+    lost = z2m.events(ConnectionLost)
+    startup = asyncio.create_task(z2m.connect())
+    try:
+        async with asyncio.timeout(2):
+            await asyncio.sleep(0.05)
+            assert not startup.done()
+
+            fake.online = True
+            await asyncio.sleep(0.15)
+            assert z2m.connected
+            assert not startup.done()
+
+            fake.publish("zigbee2mqtt/bridge/devices", b"[]", retain=True)
+            fake.publish("zigbee2mqtt/bridge/groups", b"[]", retain=True)
+            await startup
+    finally:
+        await z2m.close()
+    assert [event async for event in lost] == []
+
+
 async def test_uses_a_custom_base_topic() -> None:
     fake = FakeZ2M(base_topic="z2m-test")
     fake.add_device("sensor", exposes=[numeric("temperature")])
@@ -361,6 +385,23 @@ async def test_missing_replay_echo_restarts_only_the_stalled_session() -> None:
             await client.sync()
             events.close()
             assert [event async for event in events] == []
+
+
+async def test_reconnects_once_without_access_to_the_sync_topic(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    broker = _DelayedEcho()
+    # Like Mosquitto for an account that may only read: publishes just vanish.
+    broker.delay = True
+    async with broker.client(client_id="test", sync_timeout=0.05) as z2m:
+        assert f"has not echoed a message on {SYNC_TOPIC}" in caplog.text
+        events = z2m.events(ConnectionLost, ConnectionRestored, Resynced)
+        await broker.drop_connections()
+        await asyncio.sleep(0.25)
+        assert z2m.connected
+        events.close()
+        seen = [type(event) async for event in events]
+    assert seen == [ConnectionLost, ConnectionRestored, Resynced]
 
 
 async def test_sync_reaches_handlers_without_waiting_for_async_work(

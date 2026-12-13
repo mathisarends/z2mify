@@ -55,7 +55,7 @@ class Z2M(Commander):
         username: str | None = None,
         password: str | None = None,
         client_id: str | None = None,
-        ready_timeout: float = 10.0,
+        ready_timeout: float | None = 10.0,
         rooms: RoomResolver | None = None,
         command_timeout: float = 5.0,
         sync_timeout: float = 5.0,
@@ -69,6 +69,8 @@ class Z2M(Commander):
         `password` override them. `mqtts://` connects with TLS. `transport`
         replaces the MQTT connection, e.g. with `FakeZ2M` in tests. `clock`
         stamps events and state updates (default: the current UTC time).
+        With `ready_timeout=None`, `connect()` waits as long as it takes and
+        retries an unreachable broker.
         """
         self.base_topic = base_topic.rstrip("/")
         self.client_id = (
@@ -100,6 +102,7 @@ class Z2M(Commander):
         self._settled = asyncio.Event()
         self._replay_marker: bytes | None = None
         self._resyncing = False
+        self._echo_received = False
         self._sync_topic = f"z2mify/sync/{self.client_id}"
         self._pending_syncs: dict[bytes, _SyncPoint] = {}
 
@@ -139,8 +142,9 @@ class Z2M(Commander):
 
         Raises `ConnectionFailed` when the broker is unreachable and
         `NotReady` when Zigbee2MQTT does not publish `bridge/devices` within
-        `ready_timeout`. After the first connection, the client reconnects on
-        its own with exponential backoff.
+        `ready_timeout`. With `ready_timeout=None` it raises neither and retries
+        until both are there. After the first connection, the client reconnects
+        on its own with exponential backoff.
         """
         if self._task is not None:
             raise Z2MError(
@@ -170,10 +174,19 @@ class Z2M(Commander):
                 f"within {self.ready_timeout:g} s; check base_topic"
             ) from None
         try:
-            async with asyncio.timeout(_SETTLE_SECONDS):
+            async with asyncio.timeout(min(_SETTLE_SECONDS, self._sync_timeout)):
                 await self._settled.wait()
         except TimeoutError:
-            logger.debug("Retained messages did not settle; continuing")
+            if self._echo_received:
+                logger.debug("Retained messages did not settle; continuing")
+            else:
+                logger.warning(
+                    "The broker has not echoed a message on %s. This client needs "
+                    "permission to publish and subscribe to it; without the echo "
+                    "sync() times out and Resynced follows %g s after a reconnect",
+                    self._sync_topic,
+                    self._sync_timeout,
+                )
 
     async def close(self) -> None:
         task, self._task = self._task, None
@@ -311,9 +324,11 @@ class Z2M(Commander):
                     logger.exception("MQTT session failed unexpectedly")
                     error = ConnectionFailed(f"MQTT session failed: {error!r}")
                 if not first.done():
-                    first.set_exception(error)
-                    return
-                if was_up:
+                    if self.ready_timeout is not None:
+                        first.set_exception(error)
+                        return
+                    logger.warning("Waiting for the MQTT broker: %s", error)
+                elif was_up:
                     logger.warning("Lost the MQTT connection: %s", error)
                     self._decoder.forget_bridge_state()
                     self._publish([ConnectionLost(at=self._clock(), reason=str(error))])
@@ -341,8 +356,15 @@ class Z2M(Commander):
     async def _receive(self, session: Session, marker: bytes) -> None:
         # A broker can accept a publish without delivering its echo. A reconnect
         # must either finish replay or start a fresh session with a new marker.
-        delay = self._sync_timeout if self._resyncing else None
-        watchdog = asyncio.timeout(delay)
+        # A broker that never echoed anything would not echo the next marker
+        # either, e.g. for an account that may only read.
+        watched = self._resyncing and self._echo_received
+        watchdog = asyncio.timeout(self._sync_timeout if watched else None)
+        fallback: asyncio.TimerHandle | None = None
+        if self._resyncing and not watched:
+            fallback = asyncio.get_running_loop().call_later(
+                self._sync_timeout, self._finish_replay
+            )
         try:
             async with watchdog:
                 await session.publish(self._sync_topic, marker)
@@ -354,21 +376,23 @@ class Z2M(Commander):
             if not watchdog.expired():
                 raise
             raise ConnectionFailed("Timed out waiting for retained replay") from error
+        finally:
+            if fallback is not None:
+                fallback.cancel()
 
     def _handle(self, message: Message) -> None:
         if message.topic == self._sync_topic:
             if message.retain:
                 return
             if point := self._pending_syncs.get(message.payload):
+                self._echo_received = True
                 point.echoed.set()
                 return
             # Only this session's own echo marks the end of its retained burst.
             if message.payload != self._replay_marker:
                 return
-            self._replay_marker = None
-            if self._resyncing:
-                self._resyncing = False
-                self._publish([Resynced(at=self._clock())])
+            self._echo_received = True
+            self._finish_replay()
         else:
             events = self._decoder.feed(
                 message.topic,
@@ -382,6 +406,12 @@ class Z2M(Commander):
             self._loaded.set()
             if decoder.groups_loaded and self._replay_marker is None:
                 self._settled.set()
+
+    def _finish_replay(self) -> None:
+        self._replay_marker = None
+        if self._resyncing:
+            self._resyncing = False
+            self._publish([Resynced(at=self._clock())])
 
     def _publish(self, events: list[AnyEvent]) -> None:
         if events:

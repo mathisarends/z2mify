@@ -63,18 +63,30 @@ Without a context manager, use `await z2m.connect()` and `await z2m.close()`.
 | `base_topic` | `zigbee2mqtt` | Must match Zigbee2MQTT's `mqtt.base_topic` |
 | `username` / `password` | none | Override URL credentials |
 | `client_id` | `z2mify-<random>` | Unique per process |
-| `ready_timeout` | 10 s | Max wait for `bridge/devices`, else `NotReady` |
+| `ready_timeout` | 10 s | Max wait for `bridge/devices`, else `NotReady`; `None` waits and retries |
 | `rooms` | naming convention | See [Rooms](#rooms) |
 | `command_timeout` | 5 s | How long `confirm=True` waits |
 | `sync_timeout` | 5 s | Maximum round trip for `await z2m.sync()` |
 | `clock` | current UTC time | Stamps events and state, e.g. a virtual clock |
 | `transport` | MQTT via aiomqtt | Replaces the broker connection, see below |
 
+By default the first connection fails right away when the broker is
+unreachable, which suits scripts. A service that may start before the broker or
+Zigbee2MQTT passes `ready_timeout=None`: entering then retries with the same
+backoff and waits until the device registry is there. Wrap it in
+`asyncio.timeout()` to set a limit of your own.
+
 Lost connections are retried with exponential backoff (1 s up to 30 s). After a
 reconnect the registry and state refresh from retained messages, and the event
 stream reports `ConnectionLost` and `ConnectionRestored`. Until the broker has
 replayed them, devices and state still show what was known before the outage;
 `Resynced` follows once they are current again.
+
+z2mify recognises the end of that replay by a message it sends to itself, so the
+broker account needs permission to publish and subscribe to
+`z2mify/sync/<client_id>`. An account that may only read still works: z2mify
+logs a warning, `sync()` times out, and `Resynced` follows `sync_timeout`
+seconds after a reconnect without that proof.
 
 `z2m.connected` is about the broker. Zigbee2MQTT itself can stop or crash while
 the broker stays up; then no reports arrive, but cached values and device
@@ -405,7 +417,7 @@ Use `await z2m.sync()` before acting on state collected by synchronous
 `on()` handlers. Each call publishes a unique, non-retained marker and waits
 for its echo in the current session. This costs one broker round trip and
 requires permission to publish and subscribe to `z2mify/sync/<client_id>`,
-the same topic used on connect.
+the same topic used on [connect](#connecting).
 
 When the call returns, z2mify has processed messages preceding that echo in
 the incoming stream and called the matching synchronous handlers. Traffic
@@ -419,7 +431,8 @@ Concurrent calls wait for their own markers. A call to `sync()` never emits
 raises `SyncTimeout` after `sync_timeout` seconds. Cancelling a call propagates
 `asyncio.CancelledError` and leaves the session and other calls running.
 On reconnect, if the replay marker fails to return within `sync_timeout`,
-the client closes that session and reconnects with a new marker.
+the client closes that session and reconnects with a new marker, unless the
+broker never echoed a marker before.
 
 ## Commands
 
