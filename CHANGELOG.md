@@ -11,6 +11,8 @@ All notable changes to this project are documented here. The format follows
 - `DeviceUpdated` joins `AnyEvent` when the metadata, exposes or capabilities of
   a known device change, e.g. when a joining device finishes its interview.
   Update exhaustive matches to handle the new event.
+- `Z2M(ready_timeout=None)` retries an unreachable broker on the first connection
+  and waits for the device registry as long as it takes.
 - `FakeZ2M.update_device()` changes the exposes and other registry fields of a
   device.
 
@@ -26,6 +28,11 @@ All notable changes to this project are documented here. The format follows
 - `cover.stop(confirm=True)` waits for the next `state` report instead of for
   `STOP`, which Zigbee2MQTT's standard covers never report. `FakeZ2M` no longer
   reports `STOP` as a state.
+- A broker account without access to `z2mify/sync/<client_id>` no longer
+  reconnects in a loop after the first lost connection. z2mify logs a warning
+  and emits `Resynced` after `sync_timeout`.
+- `BrokerAddress` hides its password in `repr()`, and errors about a broker URL no
+  longer quote it.
 - `Decoder.feed()` returns `ValueChanged` only for values that changed, like
   `Z2M` already did.
 

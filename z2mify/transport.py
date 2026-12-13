@@ -9,7 +9,7 @@ import ssl
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import unquote, urlsplit
 
 import aiomqtt
@@ -57,24 +57,34 @@ class BrokerAddress:
     port: int
     tls: bool = False
     username: str | None = None
-    password: str | None = None
+    password: str | None = field(default=None, repr=False)
 
     @classmethod
     def parse(cls, url: str) -> "BrokerAddress":
-        """Parse `mqtt://user:pass@host:port` or `mqtts://...` (TLS)."""
+        """Parse `mqtt://user:pass@host:port` or `mqtts://...` (TLS).
+
+        Raises `ValueError` for other URLs, without quoting their credentials.
+        """
         if "://" not in url:
             url = f"mqtt://{url}"
         parts = urlsplit(url)
         scheme = parts.scheme.lower()
         if scheme not in _DEFAULT_PORTS:
-            raise ValueError(
-                f"Unsupported broker URL scheme {parts.scheme!r} in {url!r}"
-            )
+            raise ValueError(f"Unsupported broker URL scheme {parts.scheme!r}")
         if not parts.hostname:
-            raise ValueError(f"Broker URL {url!r} has no host")
+            raise ValueError("The broker URL has no host")
+        try:
+            port = parts.port
+        except ValueError:
+            # An unescaped `/` or `#` ends the host early, so the original message
+            # would quote a part of the password as the port.
+            raise ValueError(
+                "The broker URL has no valid port; percent-encode special "
+                "characters in the credentials"
+            ) from None
         return cls(
             host=parts.hostname,
-            port=parts.port or _DEFAULT_PORTS[scheme],
+            port=port or _DEFAULT_PORTS[scheme],
             tls=scheme in _TLS_SCHEMES,
             username=unquote(parts.username) if parts.username else None,
             password=unquote(parts.password) if parts.password else None,

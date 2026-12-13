@@ -22,3 +22,27 @@ def test_parses_tls_and_credentials() -> None:
 def test_rejects_unusable_urls(url: str) -> None:
     with pytest.raises(ValueError):
         BrokerAddress.parse(url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://user:s3cret@broker",
+        "mqtt://user:s3cret@",
+        "mqtt://user:s3cret@broker:port",
+        "mqtt://user:s3cret#1@broker",
+    ],
+)
+def test_errors_do_not_quote_credentials(url: str) -> None:
+    with pytest.raises(ValueError) as raised:
+        BrokerAddress.parse(url)
+
+    assert "s3cret" not in str(raised.value)
+    assert raised.value.__suppress_context__ or raised.value.__context__ is None
+
+
+def test_repr_hides_the_password() -> None:
+    address = BrokerAddress.parse("mqtt://user:s3cret@broker")
+
+    assert "s3cret" not in repr(address)
+    assert address.password == "s3cret"
