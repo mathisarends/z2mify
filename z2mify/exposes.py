@@ -267,6 +267,10 @@ def keyed(expose: Expose, *, endpoint: str | None = None) -> Iterator[Expose]:
         yield from keyed(feature, endpoint=expose.endpoint)
 
 
+def key_of(expose: ExposedFeature | None) -> str | None:
+    return None if expose is None else expose.key
+
+
 def same_value(left: object, right: object) -> bool:
     # JSON true and 1 compare equal in Python but are distinct Zigbee values.
     return left == right and isinstance(left, bool) == isinstance(right, bool)

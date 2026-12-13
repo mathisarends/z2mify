@@ -66,8 +66,11 @@ GitHub release.
 ## Adding a capability
 
 1. Add a fixture device that exposes the feature to `tests/fixtures/`.
-2. Add the capability class to `z2mify/capabilities.py` and map its expose in
-   the `_Builder` at the bottom of that module.
-3. Add a typed accessor on `Device` and export the class from `z2mify`.
-4. Cover parsing, state and (for writable capabilities) command validation.
-5. Note the addition in `CHANGELOG.md` under `Unreleased`.
+2. Add its `CapabilityType` to `z2mify/capabilities/capability.py` and the class to
+   the module of its kind: `sensors`, `switches`, `lights` or `controls`.
+3. Map its expose in `z2mify/capabilities/mapping.py` and add it to
+   `AnyCapability` there.
+4. Add a typed accessor on `Device` and export the class from
+   `z2mify.capabilities` and `z2mify`.
+5. Cover parsing, state and (for writable capabilities) command validation.
+6. Note the addition in `CHANGELOG.md` under `Unreleased`.
