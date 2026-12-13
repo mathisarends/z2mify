@@ -325,16 +325,18 @@ def test_prefers_zigbee2mqtt_last_seen(registry: Registry) -> None:
     assert registry.device(KLIMA).last_seen == AT - timedelta(hours=1, minutes=1)
 
 
-def test_emits_value_changes_for_touched_capabilities(registry: Registry) -> None:
+def test_emits_value_changes_for_changed_capabilities(registry: Registry) -> None:
     first = registry.apply_state(KLIMA, {"temperature": 21.5, "linkquality": 80}, AT)
-    second = registry.apply_state(KLIMA, {"temperature": 21.5}, AT)
+    second = registry.apply_state(KLIMA, {"temperature": 21.5, "linkquality": 90}, AT)
 
     assert [
         (type(e.capability), e.old, e.new) for e in first if isinstance(e, ValueChanged)
     ] == [(Temperature, None, 21.5), (LinkQuality, None, 80)]
-    assert [(e.old, e.new) for e in second if isinstance(e, ValueChanged)] == [
-        (21.5, 21.5)
-    ]
+    assert [
+        (type(e.capability), e.old, e.new)
+        for e in second
+        if isinstance(e, ValueChanged)
+    ] == [(LinkQuality, 80, 90)]
 
 
 def test_buffers_state_until_the_device_is_known(

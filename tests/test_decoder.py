@@ -88,6 +88,19 @@ def test_same_messages_and_times_give_the_same_events(
     assert len(first) > len(recording)
 
 
+def test_repeated_state_gives_a_report_without_changes(
+    bridge_devices: list[dict[str, Any]],
+) -> None:
+    decoder = Decoder()
+    decoder.feed("zigbee2mqtt/bridge/devices", _encode(bridge_devices), at=AT)
+    decoder.feed(f"zigbee2mqtt/{KLIMA}", b'{"temperature": 21.5}', at=AT)
+
+    (report,) = decoder.feed(f"zigbee2mqtt/{KLIMA}", b'{"temperature": 21.5}', at=AT)
+
+    assert isinstance(report, StateReported)
+    assert report.changed == ()
+
+
 def test_buffers_state_that_arrives_before_the_registry(
     bridge_devices: list[dict[str, Any]],
 ) -> None:

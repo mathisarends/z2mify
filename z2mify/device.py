@@ -161,19 +161,34 @@ class _Controllable(BaseModel):
         """Publish a raw payload to `<base>/<name>/set`.
 
         Keys that match an expose are validated first; other keys are sent
-        unchanged.
+        unchanged. `confirm` waits for the keys the state topic reports, so
+        options such as `transition` may come along. Raises `ValueError` when
+        every key is write-only.
         """
-        expect = {}
         for key, value in payload.items():
             expose = self._exposes.get(key)
             if expose is not None:
                 validate_write(expose, value)
-            expect[key] = expect_reported(value, expose)
+        keys = [key for key in payload if self._reports(key)]
+        if not keys:
+            # Devices can report more than they advertise.
+            keys = [key for key in payload if key not in self._exposes]
+        if confirm and not keys:
+            raise ValueError(
+                f"{self.name!r} does not report {sorted(payload)} for confirmation"
+            )
+        expect = {k: expect_reported(payload[k], self._exposes.get(k)) for k in keys}
         await self._live.send(dict(payload), expect=expect, confirm=confirm)
 
     @cached_property
     def _exposes(self) -> dict[str, Expose]:
         return {}
+
+    def _reports(self, key: str) -> bool:
+        expose = self._exposes.get(key)
+        if expose is not None:
+            return expose.published
+        return any(key in c.keys for c in self._all_capabilities())
 
     def _values(self) -> dict[str, Any]:
         values: dict[str, Any] = {}

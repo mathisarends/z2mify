@@ -257,19 +257,18 @@ class Registry:
                 device_state=state,
                 capability=c,
                 old=old,
-                new=c.value,
+                new=new,
                 retained=retained,
             )
             for c, old in zip(touched, before, strict=True)
+            if (new := c.value) != old
         ]
         report = StateReported(
             at=at,
             device=entity,
             device_state=state,
             payload=payload,
-            changed=tuple(
-                dict.fromkeys(c.capability.name for c in changes if c.old != c.new)
-            ),
+            changed=tuple(dict.fromkeys(c.capability.name for c in changes)),
             retained=retained,
         )
         return [report, *changes, *_actions(report)]

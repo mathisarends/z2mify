@@ -20,6 +20,19 @@ All notable changes to this project are documented here. The format follows
   out, including inside lights and other nested exposes.
 - A known device stays when its entry in `bridge/devices` is malformed, instead
   of being reported as removed.
+- `device.set()` and `group.set()` with `confirm=True` no longer time out when the
+  payload has options that are never reported, such as `transition`. A payload of
+  write-only properties raises `ValueError` before it is sent.
+- `cover.stop(confirm=True)` waits for the next `state` report instead of for
+  `STOP`, which Zigbee2MQTT's standard covers never report. `FakeZ2M` no longer
+  reports `STOP` as a state.
+- `Decoder.feed()` returns `ValueChanged` only for values that changed, like
+  `Z2M` already did.
+
+### Removed
+
+- `include_unchanged` on `events()` and `on()`, deprecated since 0.3.0. Subscribe
+  to `StateReported`, which is emitted for every state message.
 
 ## [0.7.0] - 2026-12-12
 

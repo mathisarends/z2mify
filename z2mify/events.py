@@ -250,10 +250,10 @@ _READING_MODELS: dict[type[Capability], type[BaseModel]] = {
 
 
 class ValueChanged[T](_DeviceEvent):
-    """A capability value changed (or was reported, with `include_unchanged`).
+    """A capability value changed.
 
-    One message gives one `ValueChanged` per capability it touched, after the
-    `StateReported` for the whole message.
+    One message gives one `ValueChanged` per capability whose value it changed,
+    after the `StateReported` for the whole message.
     """
 
     __match_args__ = ("device", "capability", "old", "new")
@@ -413,7 +413,6 @@ class EventFilter:
     room: str | None = None
     group: str | Group | None = None
     feature: str | None = None
-    include_unchanged: bool = False
 
     @classmethod
     def build(
@@ -425,7 +424,6 @@ class EventFilter:
         group: str | Group | None = None,
         feature: str | None = None,
         event: type[Event] | tuple[type[Event], ...] | None = None,
-        include_unchanged: bool = False,
     ) -> "EventFilter":
         capabilities: list[type[Capability]] = []
         events: list[type[Event]] = []
@@ -451,7 +449,6 @@ class EventFilter:
             room=room,
             group=group,
             feature=feature,
-            include_unchanged=include_unchanged,
         )
 
     def matches(self, event: AnyEvent, groups: GroupLookup) -> bool:
@@ -464,10 +461,8 @@ class EventFilter:
         if self.events and not isinstance(event, self.events):
             return False
         match event:
-            case ValueChanged(capability=capability, old=old, new=new):
-                if (not self.include_unchanged and old == new) or (
-                    self.capabilities and not isinstance(capability, self.capabilities)
-                ):
+            case ValueChanged(capability=capability):
+                if self.capabilities and not isinstance(capability, self.capabilities):
                     return False
             case _ if self.capabilities:
                 return False

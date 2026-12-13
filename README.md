@@ -219,7 +219,9 @@ Each endpoint uses its own advertised controls and native units.
 
 With `confirm=True`, commands wait for a matching property report. A
 matching command state alone does not establish that physical movement
-finished. Check the relevant feedback property when available.
+finished. Check the relevant feedback property when available. `stop()` waits
+for the cover's next `state` report, because a stopped cover reports where it
+stands as `OPEN` or `CLOSE`.
 
 These controls also support `events(Cover)`, `events(Fan)` and `events(Lock)`.
 Individual properties remain available as `RawFeature` changes. Group
@@ -434,6 +436,9 @@ Kelvin; z2mify converts to Zigbee2MQTT's 0–254 and mireds. Values are checked
 against the expose before anything is published, so invalid input raises
 `ValueError` locally. Commands are fire-and-forget; `confirm=True` waits until
 the state topic reflects the change and raises `CommandTimeout` otherwise.
+In a raw payload, options that are never reported, such as `transition`, do not
+hold up the confirmation. A payload of write-only properties raises
+`ValueError` with `confirm=True`.
 Groups offer the controls all their members share.
 
 ## Rooms

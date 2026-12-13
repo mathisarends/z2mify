@@ -84,11 +84,10 @@ async def test_streams_value_changes_filtered_by_capability_and_room(
     assert len(events) == 2
 
 
-async def test_skips_identical_reports_unless_asked(fake: FakeZ2M) -> None:
+async def test_repeated_readings_are_reports_but_no_changes(fake: FakeZ2M) -> None:
     async with fake.client() as z2m:
         changes = z2m.events(Occupancy)
-        with pytest.warns(DeprecationWarning, match="StateReported"):
-            reports = z2m.events(Occupancy, include_unchanged=True)
+        reports = z2m.events(StateReported, device=MOTION)
         for _ in range(3):
             await fake.report(MOTION, {"occupancy": True})
 
