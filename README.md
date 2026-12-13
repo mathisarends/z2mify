@@ -272,10 +272,24 @@ and other type-specific metadata. Missing keys raise `CapabilityNotSupported`.
 Use `device.set()` for unadvertised commands. Write-only features cannot
 confirm a command. Composite and list writes check the outer container type.
 
-`feature=` on `events()` and `on()` selects only `StateReported` messages
+`feature=` on `events()` and `on()` selects `StateReported` messages
 containing the given key, even for repeated, null or unadvertised values.
-Combine it with device, room or group filters. Capability filters select
-changes instead and cannot be combined with `feature=`.
+Combine it with device, room or group filters.
+
+To follow only the changes of a property, add `ValueChanged`. This works for
+every advertised key, with or without a typed capability:
+
+```python
+async for change in z2m.events(ValueChanged, feature="formaldehyd"):
+    if isinstance(change, ValueChanged):
+        print(change.device.name, change.old, change.new)
+```
+
+A control such as `Light` or `Climate` has one value for all its properties, so
+each change of that value matches all of its keys. Pass `RawFeature` instead of
+`ValueChanged` to leave the controls out, as in
+`events(RawFeature, feature="local_temperature")`.
+`events(Action, feature="action_left")` selects the gestures of one property.
 
 ## State
 
@@ -318,6 +332,7 @@ unsubscribe = z2m.on(Contact, handler)  # sync or async handler
 | `ConnectionLost` / `ConnectionRestored` | the broker connection drops (`reason`) or returns |
 | `Resynced` | the broker replayed the retained messages after a reconnect |
 | `BridgeStateChanged` | Zigbee2MQTT itself goes online or offline (`online`) |
+| `MessageSkipped` | a message or an entry in it is malformed and left out (`topic`, `error`) |
 
 Every state message gives one `StateReported` first, then one `ValueChanged`
 per capability whose value it changed, followed by any `Action` events.
@@ -388,6 +403,9 @@ async for event in z2m.events(device="office/climate"):
         case ConnectionLost() | ConnectionRestored() | Resynced():
             print(event.type)
 ```
+
+New versions can add event types. End a `match` with `case _` to ignore them, or
+with `assert_never` to have the type checker point them out on an upgrade.
 
 Events round-trip through JSON with `TypeAdapter(AnyEvent)`, so they can be
 sent to another process or an agent.

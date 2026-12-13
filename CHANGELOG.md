@@ -11,6 +11,12 @@ All notable changes to this project are documented here. The format follows
 - `DeviceUpdated` joins `AnyEvent` when the metadata, exposes or capabilities of
   a known device change, e.g. when a joining device finishes its interview.
   Update exhaustive matches to handle the new event.
+- `MessageSkipped` joins `AnyEvent` for malformed messages and malformed devices,
+  groups and exposes in `bridge/devices` and `bridge/groups`, with the topic and
+  the error. `Decoder.feed()` returns it as well. The log lines stay.
+- `feature=` can be combined with `ValueChanged`, capability classes and `Action`,
+  e.g. `events(ValueChanged, feature="formaldehyd")` for the changes of one
+  property without a typed capability.
 - `Z2M(ready_timeout=None)` retries an unreachable broker on the first connection
   and waits for the device registry as long as it takes.
 - `FakeZ2M.update_device()` changes the exposes and other registry fields of a

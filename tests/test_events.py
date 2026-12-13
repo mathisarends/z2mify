@@ -25,6 +25,7 @@ from z2mify import (
     Illuminance,
     Light,
     LightState,
+    MessageSkipped,
     Occupancy,
     PowerMeter,
     PowerReading,
@@ -363,6 +364,24 @@ async def test_streams_the_capabilities_of_a_joining_device(fake: FakeZ2M) -> No
     assert restored.device.temperature.value is None
 
 
+async def test_streams_skipped_messages_apart_from_device_events(
+    fake: FakeZ2M,
+) -> None:
+    async with fake.client() as z2m:
+        skipped = z2m.events(MessageSkipped)
+        by_device = z2m.events(device=KLIMA)
+        fake.publish(f"zigbee2mqtt/{KLIMA}", b"{not json")
+        await fake.settle()
+
+        (event,) = await _drain(skipped)
+        assert await _drain(by_device) == []
+
+    assert isinstance(event, MessageSkipped)
+    assert (event.topic, event.retained) == (f"zigbee2mqtt/{KLIMA}", False)
+    assert "line 1" in event.error
+    assert TypeAdapter(AnyEvent).validate_json(event.model_dump_json()) == event
+
+
 async def test_streams_end_when_the_client_closes(fake: FakeZ2M) -> None:
     async with fake.client() as z2m:
         stream = z2m.events()
@@ -483,6 +502,7 @@ def _describe(event: AnyEvent) -> str:
             | ConnectionRestored()
             | Resynced()
             | BridgeStateChanged()
+            | MessageSkipped()
         ):
             return str(event.type)
         case _:

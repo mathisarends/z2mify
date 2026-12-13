@@ -62,6 +62,7 @@ class EventType(StrEnum):
     CONNECTION_RESTORED = "connection_restored"
     BRIDGE_STATE_CHANGED = "bridge_state_changed"
     RESYNCED = "resynced"
+    MESSAGE_SKIPPED = "message_skipped"
 
 
 class Event(BaseModel):
@@ -358,6 +359,22 @@ class BridgeStateChanged(Event):
     online: bool
 
 
+class MessageSkipped(Event):
+    """A message, or one entry in it, was malformed and left out.
+
+    The rest of a `bridge/devices` or `bridge/groups` message still counts;
+    each device, group or expose left out gives one event.
+    """
+
+    __match_args__ = ("topic", "error")
+
+    type: Literal[EventType.MESSAGE_SKIPPED] = EventType.MESSAGE_SKIPPED
+    topic: str
+    error: str
+    retained: bool = False
+    """From a retained message, which the broker replays on every (re)connect."""
+
+
 type AnyEvent = Annotated[
     StateReported
     | Action
@@ -372,7 +389,8 @@ type AnyEvent = Annotated[
     | ConnectionLost
     | ConnectionRestored
     | Resynced
-    | BridgeStateChanged,
+    | BridgeStateChanged
+    | MessageSkipped,
     Field(discriminator="type"),
 ]
 """Any event, discriminated on its `type`.
@@ -397,6 +415,9 @@ def _state_of(device: object) -> DeviceState:
 type Handler = Callable[[AnyEvent], Awaitable[None] | None]
 type Kind = type[Capability] | type[Event]
 type GroupLookup = Callable[[str], Group | None]
+
+# The events `feature=` can select: those about a single MQTT property.
+_PROPERTY_EVENTS = (StateReported, ValueChanged, Action)
 
 
 @dataclass(frozen=True)
@@ -438,10 +459,14 @@ class EventFilter:
             events.extend(event)
         elif event is not None:
             events.append(event)
-        if feature is not None and (
-            capabilities or (events and not issubclass(StateReported, tuple(events)))
-        ):
-            raise ValueError("feature= selects StateReported events only")
+        if feature is not None:
+            if not capabilities and not events:
+                events.append(StateReported)
+            if events and not any(
+                issubclass(kind, tuple(events)) for kind in _PROPERTY_EVENTS
+            ):
+                names = ", ".join(kind.__name__ for kind in _PROPERTY_EVENTS)
+                raise ValueError(f"feature= selects {names} events only")
         return cls(
             capabilities=tuple(capabilities),
             events=tuple(events),
@@ -452,12 +477,8 @@ class EventFilter:
         )
 
     def matches(self, event: AnyEvent, groups: GroupLookup) -> bool:
-        if self.feature is not None:
-            return (
-                isinstance(event, StateReported)
-                and self.feature in event.payload
-                and self._matches_device(event.device, groups)
-            )
+        if self.feature is not None and not _concerns(event, self.feature):
+            return False
         if self.events and not isinstance(event, self.events):
             return False
         match event:
@@ -472,6 +493,7 @@ class EventFilter:
                 | ConnectionRestored()
                 | Resynced()
                 | BridgeStateChanged()
+                | MessageSkipped()
             ):
                 return self.device is None and self.room is None and self.group is None
             case _:
@@ -490,6 +512,18 @@ class EventFilter:
             return True
         group = self.group if isinstance(self.group, Group) else groups(self.group)
         return group is not None and device.ieee in group.member_ieees
+
+
+def _concerns(event: AnyEvent, key: str) -> bool:
+    match event:
+        case StateReported(payload=payload):
+            return key in payload
+        case ValueChanged(capability=capability):
+            return key in capability.keys
+        case Action(key=action_key):
+            return action_key == key
+        case _:
+            return False
 
 
 class EventStream:

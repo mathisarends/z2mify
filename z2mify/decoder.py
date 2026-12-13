@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, get_args
 
 from z2mify.device import Device, DeviceCollection, Group
-from z2mify.events import AnyEvent, BridgeStateChanged
+from z2mify.events import AnyEvent, BridgeStateChanged, MessageSkipped
 from z2mify.live import Command, Commander, parse_availability
 from z2mify.registry import Registry
 from z2mify.rooms import RoomResolver
@@ -105,19 +105,29 @@ class Decoder:
         `retained` is the message's MQTT retain flag; the events carry it.
         Topics outside `base_topic`, empty payloads (a cleared retained
         message) and the client's own `/set` and `/get` give no events.
-        Malformed payloads are logged and skipped.
+        Malformed payloads are logged and skipped, with a `MessageSkipped`.
         """
         relative = topic.removeprefix(f"{self.base_topic}/")
         if relative == topic or not payload:
             return []
+        events: list[AnyEvent] = []
+        errors: list[str] = []
         try:
-            return self._route(relative, payload, at, retained=retained)
+            events = self._route(relative, payload, at, retained=retained)
         except ValueError as error:
             logger.warning("Skipping malformed payload on %s: %s", topic, error)
-        except Exception:
+            errors.append(str(error))
+        except Exception as error:
             # Payloads must never take the caller down.
             logger.exception("Failed to handle a message on %s", topic)
-        return []
+            errors.append(repr(error))
+        return [
+            *(
+                MessageSkipped(at=at, topic=topic, error=error, retained=retained)
+                for error in (*self._registry.take_skipped(), *errors)
+            ),
+            *events,
+        ]
 
     # One flat branch per kind of Zigbee2MQTT topic, checked in priority order.
     def _route(  # noqa: PLR0911

@@ -13,7 +13,7 @@ from math import isfinite
 from sys import float_info
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from z2mify.capabilities import (
     AnyCapability,
@@ -94,9 +94,6 @@ class _BridgeGroup(BaseModel):
     members: list[_BridgeGroupMember] = Field(default_factory=list)
 
 
-_ENTRIES = TypeAdapter(list[object])
-
-
 @dataclass(frozen=True, kw_only=True)
 class _PendingState:
     name: str
@@ -141,6 +138,7 @@ class Registry:
         self._pending: deque[_PendingState | _PendingAvailability] = deque(
             maxlen=_MAX_PENDING
         )
+        self._skipped: list[str] = []
         self.devices_loaded = False
         self.groups_loaded = False
 
@@ -185,8 +183,13 @@ class Registry:
     def is_known(self, name: str) -> bool:
         return name in self._by_name
 
+    def take_skipped(self) -> list[str]:
+        """What was left out of the registry since the last call, and why."""
+        skipped, self._skipped = self._skipped, []
+        return skipped
+
     def apply_devices(self, payload: object, at: datetime) -> list[AnyEvent]:
-        entries = _ENTRIES.validate_python(payload)
+        entries = _entries(payload)
         devices: dict[str, Device] = {}
         device_entries: dict[str, object] = {}
         for entry in entries:
@@ -210,13 +213,14 @@ class Registry:
         return events
 
     def apply_groups(self, payload: object) -> list[AnyEvent]:
-        entries = _ENTRIES.validate_python(payload)
+        entries = _entries(payload)
         groups: dict[int, _BridgeGroup] = {}
         for entry in entries:
             try:
                 parsed = _BridgeGroup.model_validate(entry)
             except ValidationError as error:
                 logger.warning("Skipping malformed group entry: %s", error)
+                self._skipped.append(f"Malformed group entry: {_reason(error)}")
                 continue
             groups[parsed.id] = parsed
         if entries and not groups:
@@ -232,7 +236,7 @@ class Registry:
         self, name: str, payload: object, at: datetime, *, retained: bool = False
     ) -> list[AnyEvent]:
         if not isinstance(payload, dict):
-            raise ValueError(f"Expected a JSON object on {name!r}, got {payload!r}")
+            raise ValueError(f"Expected a JSON object, got {type(payload).__name__}")
         _validate_state_numbers(payload)
         entity = self._by_name.get(name)
         if entity is None:
@@ -331,6 +335,7 @@ class Registry:
             parsed = _BridgeDevice.model_validate(entry)
         except ValidationError as error:
             logger.warning("Skipping malformed device entry: %s", error)
+            self._skipped.append(f"Malformed device entry: {_reason(error)}")
             match entry:
                 case {"ieee_address": str(address)}:
                     # A malformed entry is no evidence that the device left.
@@ -350,12 +355,13 @@ class Registry:
             )
         live.name = parsed.friendly_name
         definition = parsed.definition or _Definition()
-        exposes = salvage_exposes(
-            definition.exposes,
-            on_malformed=lambda error: logger.warning(
-                "Skipping malformed expose of %r: %s", parsed.friendly_name, error
-            ),
-        )
+
+        def skip(error: ValidationError) -> None:
+            name = parsed.friendly_name
+            logger.warning("Skipping malformed expose of %r: %s", name, error)
+            self._skipped.append(f"Malformed expose of {name!r}: {_reason(error)}")
+
+        exposes = salvage_exposes(definition.exposes, on_malformed=skip)
         capabilities, raw = build_capabilities(exposes)
         device = Device(
             name=parsed.friendly_name,
@@ -418,6 +424,20 @@ class Registry:
         by_name: dict[str, Device | Group] = {g.name: g for g in groups.values()}
         by_name.update({d.name: d for d in self._devices.values()})
         self._by_name = by_name
+
+
+def _entries(payload: object) -> list[object]:
+    if not isinstance(payload, list):
+        raise ValueError(f"Expected a JSON list, got {type(payload).__name__}")
+    return payload
+
+
+def _reason(error: ValidationError) -> str:
+    """The error on one line, without quoting the payload like `str(error)`."""
+    return "; ".join(
+        ": ".join(filter(None, (".".join(map(str, detail["loc"])), detail["msg"])))
+        for detail in error.errors(include_url=False, include_input=False)
+    )
 
 
 def _registry_changes(

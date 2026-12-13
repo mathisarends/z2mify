@@ -6,13 +6,18 @@ from pydantic import TypeAdapter
 
 from tests.conftest import AT
 from z2mify import (
+    Action,
     AnyEvent,
+    AvailabilityChanged,
     CapabilityNotSupported,
     CapabilityNotWritable,
     EnumExpose,
+    Fan,
     Feature,
+    RawFeature,
     StateReported,
     Temperature,
+    ValueChanged,
     Z2MError,
 )
 from z2mify.testing import FakeZ2M, binary, numeric
@@ -179,7 +184,7 @@ async def test_feature_filters_reports_and_preserves_snapshots() -> None:
         await fake.report("a/device", {"co2": 450})
         await fake.report("a/device", {"co2": None})
         with pytest.raises(ValueError, match="StateReported"):
-            client.events(Temperature, feature="co2")
+            client.events(AvailabilityChanged, feature="co2")
     assert [event async for event in stream] == seen
     assert [e.payload for e in seen if isinstance(e, StateReported)] == [
         {"co2": 450},
@@ -190,3 +195,33 @@ async def test_feature_filters_reports_and_preserves_snapshots() -> None:
     assert isinstance(restored, StateReported)
     feature = restored.device.feature("co2")
     assert (feature.value, feature.unit) == (450, "ppm")
+
+
+async def test_feature_filters_the_changes_of_one_property() -> None:
+    fake = FakeZ2M(cache_state=False)
+    speed = {"type": "fan", "features": [numeric("speed", access=7)]}
+    fake.add_device(
+        "device",
+        exposes=[numeric("formaldehyd"), numeric("temperature"), numeric("x"), speed],
+    )
+    async with fake.client() as client:
+        raw = client.events(ValueChanged, feature="formaldehyd")
+        typed = client.events(Temperature, feature="temperature")
+        both = client.events(ValueChanged, StateReported, feature="speed")
+        narrowed = client.events(RawFeature, feature="speed")
+        left = client.events(Action, feature="action_left")
+        await fake.report("device", {"formaldehyd": 3, "temperature": 20, "x": 1})
+        await fake.report("device", {"formaldehyd": 3, "temperature": 21, "x": 2})
+        await fake.report("device", {"formaldehyd": 4, "speed": 1, "action": "on"})
+
+    changes = [(e.old, e.new) async for e in raw if isinstance(e, ValueChanged)]
+    assert changes == [(None, 3), (3, 4)]
+    assert [e.new async for e in typed if isinstance(e, ValueChanged)] == [20, 21]
+    report, *speeds = [e async for e in both]
+    assert isinstance(report, StateReported)
+    assert [type(e.capability) for e in speeds if isinstance(e, ValueChanged)] == [
+        Fan,
+        RawFeature,
+    ]
+    assert len([e async for e in narrowed]) == 1
+    assert [e async for e in left] == []
