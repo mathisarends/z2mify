@@ -34,6 +34,6 @@ uv run pytest
 ```
 
 `prek` runs Ruff, mypy, ty, Pylint and Smelt from `uv.lock`. Give every
-`noqa`, `type: ignore`, `ty: ignore` and `smelt: ignore` a reason, either after
-` -- ` or in a comment directly above. Do not relax `smelt.yml` or record debt
-to pass a check.
+`noqa`, `type: ignore` and `ty: ignore` a reason after ` -- ` or in a comment
+directly above. Use `# smelt: ignore[family/rule-name] -- reason` for an inline
+Smelt exception. Do not relax `smelt.yml` or record debt to pass a check.

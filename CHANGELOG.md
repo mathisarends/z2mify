@@ -22,6 +22,12 @@ All notable changes to this project are documented here. The format follows
 - `FakeZ2M.update_device()` changes the exposes and other registry fields of a
   device.
 
+### Changed
+
+- Development checks use Smelt 0.25.0 and its v3 policy. Smelt checks direct
+  MQTT imports and access to the capabilities facade, including supported
+  dynamic imports for module boundaries.
+
 ### Fixed
 
 - A malformed expose no longer drops its whole device. It is logged and left

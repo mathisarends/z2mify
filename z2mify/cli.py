@@ -32,7 +32,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 async def render_devices(
-    z2m: Z2M, *, as_json: bool = False, include_all: bool = False
+    # smelt: ignore[visibility/prefer-private-symbol] -- Caller-owned client sessions.
+    z2m: Z2M,
+    *,
+    as_json: bool = False,
+    include_all: bool = False,
 ) -> str:
     devices = [d for d in z2m.devices if include_all or not d.is_coordinator]
     if as_json:
