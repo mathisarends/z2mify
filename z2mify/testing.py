@@ -340,6 +340,7 @@ class _FakeSession(Session):
 
 
 def numeric(
+    # smelt: ignore[visibility/prefer-private-symbol] -- Consumer test expose builder.
     name: str,
     *,
     unit: str | None = None,
@@ -367,7 +368,12 @@ def numeric(
 
 
 def binary(
-    name: str, *, value_on: Any = True, value_off: Any = False, access: int = _READ
+    # smelt: ignore[visibility/prefer-private-symbol] -- Consumer test expose builder.
+    name: str,
+    *,
+    value_on: Any = True,
+    value_off: Any = False,
+    access: int = _READ,
 ) -> Payload:
     """A binary expose, e.g. `binary("occupancy")`."""
     return {
@@ -380,7 +386,11 @@ def binary(
     }
 
 
-def switch(*, endpoint: str | None = None) -> Payload:
+def switch(
+    # smelt: ignore[visibility/prefer-private-symbol] -- Consumer test expose builder.
+    *,
+    endpoint: str | None = None,
+) -> Payload:
     """A switch expose with an ON/OFF `state`, optionally per endpoint."""
     state = {
         "type": "binary",
@@ -398,6 +408,7 @@ def switch(*, endpoint: str | None = None) -> Payload:
 
 
 def light(
+    # smelt: ignore[visibility/prefer-private-symbol] -- Consumer test expose builder.
     *,
     brightness: bool = True,
     color_temp: tuple[int, int] | None = (153, 500),

@@ -1,7 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.25.0/smelt.schema.json
 # z2mify's architecture and style guide as checks.
 # Rule details: `uv run smelt explain <rule>`. Rules for a file: `uv run smelt context <path> --guide`.
 # Run: uv run smelt check --fail-on warning
-version: 2
+version: 3
 
 project:
   source_roots: [.]
@@ -16,6 +17,21 @@ architecture:
     cycles: [modules]
     # Models refer to each other only in type annotations.
     type_checking_cycles: ignore
+  importers:
+    aiomqtt:
+      only: [z2mify.transport]
+      reason: The MQTT adapter owns all broker-specific code.
+    z2mify.transport:
+      only: [z2mify.client, z2mify.testing]
+      reason: The client manages broker I/O and the fake implements the same transport contract.
+  packages:
+    capabilities:
+      match: z2mify.capabilities
+      public: ['.']
+      symbols:
+        # The debug command reads capabilities for display. The registry builds them.
+        '.':
+          z2mify.cli: [Capability, NumericSensor]
   # Dependencies point downwards:
   # errors <- protocol <- model <- registry <- decoder <- client.
   # The transport sits beside them and only the client and the test broker use it.
@@ -93,31 +109,28 @@ ignore:
 
 rules:
   # Architecture
-  architecture/layer-boundary: error
-  architecture/forbidden-third-party-import: error
+  architecture/forbidden-layer-dependency: error
   architecture/import-cycle: error
   architecture/uncovered-source: error
   architecture/shared-imports-feature: error
   architecture/unclassified-module: error
   # Layout
-  layout/forbidden-module-name: error
-  layout/forbidden-private-module: error
+  layout/module-name-convention: error
   layout/definition-order: warning
   layout/misplaced-private-constant: warning
   layout/misplaced-module-logger: warning
   layout/misplaced-static-helper: warning
   layout/redundant-module-name: warning
   layout/redundant-comment: warning
+  layout/missing-interface-docstring: warning
+  # API
+  api/misplaced-dunder-all: error
+  api/reexport-convention: warning
+  api/deep-reexport: warning
+  api/foreign-reexport: warning
   # Visibility
-  visibility/misplaced-dunder-all: error
-  visibility/reexport-convention: warning
-  visibility/deep-package-reexport: warning
-  visibility/foreign-package-reexport: warning
-  visibility/internal-public-member: warning
-  visibility/internal-public-module-symbol: warning
-  visibility/internal-public-attribute: warning
+  visibility/prefer-private-symbol: warning
   visibility/foreign-private-access: warning
-  visibility/test-only-public-attribute: warning
   # Modeling
   modeling/forbidden-class-affix: error
   modeling/prefer-error-name: warning
@@ -129,10 +142,9 @@ rules:
   # Typing
   typing/forbidden-future-annotations: error
   typing/redundant-future-annotations: warning
-  typing/implicit-optional-default: warning
   typing/deprecated-async-contextmanager-return: warning
   typing/duplicate-literal-type: warning
-  typing/duplicate-enum-literal: warning
+  typing/literal-duplicates-enum: warning
   typing/prefer-inline-type-parameters: warning
   # Complexity
   complexity/excess-positional-parameters: {severity: warning, max: 3}
@@ -140,12 +152,13 @@ rules:
   complexity/forbidden-nested-conditional: warning
   # Idioms
   idioms/bundled-instance-assignment: warning
+  idioms/conditional-dict-unpacking: warning
+  idioms/fallback-on-falsy-value: warning
   idioms/missing-broad-except-reason: warning
   idioms/duplicate-narrowing-assert: warning
   idioms/redundant-getattr: warning
   idioms/redundant-name-alias: warning
   idioms/prefer-match-type-dispatch: warning
-  idioms/missing-interface-docstring: warning
   # Suppressions
   meta/missing-tool-suppression-reason: warning
   # Tests
@@ -158,7 +171,7 @@ rules:
   tests/missing-await-assertion: warning
   tests/nondeterministic-data: warning
   tests/missing-skip-reason: warning
-  tests/duplicate-fixture-name: warning
+  tests/fixture-shadowing: warning
   tests/duplicate-test-double: warning
   tests/parameter-dependent-branch: warning
   tests/independent-case-loop: warning
@@ -166,6 +179,7 @@ rules:
   complexity/inline-call-argument: hint
   complexity/excess-constructor-decisions: {severity: hint, max: 2}
   complexity/excess-constructor-parameters: hint
-  typing/anonymous-tuple-type: hint
+  modeling/anonymous-dict-return: hint
+  modeling/anonymous-tuple-record: hint
   layout/callee-before-caller: hint
-  tests/inline-cleanup: hint
+  tests/inline-cleanup: {repeated_cleanup: {}}
