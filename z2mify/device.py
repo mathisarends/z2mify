@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from collections.abc import (
     Callable,
     Iterable,
@@ -59,18 +61,18 @@ from z2mify.features import Feature
 from z2mify.live import LiveEntity, expect_reported
 
 
+def identifies(identifier: str, device: Device) -> bool:
+    return identifier == device.name or normalize_ieee(identifier) == device.ieee
+
+
 def normalize_ieee(address: str) -> str:
-    """Zigbee2MQTT writes IEEE addresses in lower case; labels and apps do not."""
     return address.lower()
 
 
 type IeeeAddress = Annotated[str, AfterValidator(normalize_ieee)]
-"""An IEEE address such as `0x00158d0001abcdef`, compared case-insensitively."""
 
 
 class DeviceType(StrEnum):
-    """A device's role in the Zigbee network, as Zigbee2MQTT names it."""
-
     COORDINATOR = "Coordinator"
     ROUTER = "Router"
     END_DEVICE = "EndDevice"
@@ -78,23 +80,15 @@ class DeviceType(StrEnum):
     UNKNOWN = "Unknown"
 
     @classmethod
-    def _missing_(cls, value: object) -> "DeviceType | None":
-        # A role a later Zigbee2MQTT adds must not make the device unparsable.
+    def _missing_(cls, value: object) -> DeviceType | None:
         return cls.UNKNOWN if isinstance(value, str) else None
 
 
 class DeviceState(BaseModel):
-    """A snapshot of everything known about a device or group right now."""
-
     model_config = ConfigDict(frozen=True)
 
     raw: dict[str, JsonValue]
-    """The merged state payloads, as Zigbee2MQTT published them."""
     values: dict[str, Any]
-    """Capability name to typed value, e.g. `{"temperature": 21.5}`.
-
-    A typed capability wins over a raw feature of the same name.
-    """
     updated_at: dict[str, datetime]
     available: bool | None
     last_seen: datetime | None
@@ -122,10 +116,6 @@ class _Controllable(BaseModel):
         return self._find(kind, endpoint) is not None
 
     def get[C: Capability](self, kind: type[C], endpoint: str | None = None) -> C:
-        """The capability of type `kind`.
-
-        Without `endpoint`, returns the endpoint-less instance or the only one.
-        """
         found = self._find(kind, endpoint)
         if found is None:
             where = f" on endpoint {endpoint!r}" if endpoint else ""
@@ -136,7 +126,6 @@ class _Controllable(BaseModel):
         return found
 
     def all[C: Capability](self, kind: type[C]) -> dict[str | None, C]:
-        """Every instance of `kind`, keyed by endpoint."""
         return {c.endpoint: c for c in self._all_capabilities() if isinstance(c, kind)}
 
     @property
@@ -158,21 +147,13 @@ class _Controllable(BaseModel):
     async def set(
         self, payload: Mapping[str, JsonValue], *, confirm: bool = False
     ) -> None:
-        """Publish a raw payload to `<base>/<name>/set`.
-
-        Keys that match an expose are validated first; other keys are sent
-        unchanged. `confirm` waits for the keys the state topic reports, so
-        options such as `transition` may come along. Raises `ValueError` when
-        every key is write-only.
-        """
         for key, value in payload.items():
             expose = self._exposes.get(key)
             if expose is not None:
                 validate_write(expose, value)
-        keys = [key for key in payload if self._reports(key)]
-        if not keys:
-            # Devices can report more than they advertise.
-            keys = [key for key in payload if key not in self._exposes]
+        reported = [key for key in payload if self._reports(key)]
+        unadvertised = [key for key in payload if key not in self._exposes]
+        keys = reported or unadvertised
         if confirm and not keys:
             raise ValueError(
                 f"{self.name!r} does not report {sorted(payload)} for confirmation"
@@ -193,9 +174,6 @@ class _Controllable(BaseModel):
     def _values(self) -> dict[str, Any]:
         values: dict[str, Any] = {}
         for capability in self._all_capabilities():
-            # A raw feature can share its name with a typed capability, e.g.
-            # the raw `illuminance` next to `illuminance_lux`; the typed one,
-            # which comes first, wins and the raw reading stays in `raw`.
             values.setdefault(capability.name, capability.value)
         return values
 
@@ -215,12 +193,6 @@ class _Controllable(BaseModel):
 
 
 class Device(_Controllable):
-    """A Zigbee device as listed in `bridge/devices`.
-
-    The model is a snapshot of the registry entry; `available`, `last_seen`,
-    `state` and capability values are live.
-    """
-
     ieee: IeeeAddress
     type: DeviceType
     model: str | None = None
@@ -238,7 +210,6 @@ class Device(_Controllable):
 
     @property
     def features(self) -> dict[str, Feature]:
-        """All advertised top-level payload properties, keyed as sent over MQTT."""
         return {key: self.feature(key) for key in self._exposes}
 
     def has_feature(self, key: str) -> bool:
@@ -248,7 +219,8 @@ class Device(_Controllable):
         expose = self._exposes.get(key)
         if expose is None:
             raise CapabilityNotSupported(f"{self.name!r} has no property {key!r}")
-        return Feature(expose=expose).bound(self._live)
+        feature = Feature(expose=expose)
+        return feature.bound(self._live)
 
     @property
     def is_coordinator(self) -> bool:
@@ -256,7 +228,6 @@ class Device(_Controllable):
 
     @property
     def usable(self) -> bool:
-        """Whether capability queries include this device by default."""
         return (
             not self.is_coordinator
             and self.supported
@@ -267,7 +238,6 @@ class Device(_Controllable):
     @computed_field
     @property
     def available(self) -> bool | None:
-        """`None` when Zigbee2MQTT's availability tracking is disabled."""
         return self._live.available
 
     @computed_field
@@ -396,12 +366,8 @@ class Device(_Controllable):
         return self.all(Lock)
 
     async def refresh(self) -> None:
-        """Ask the device to report every gettable property via `/get`.
-
-        Many battery-powered devices sleep and ignore the request; their state
-        only updates on their next report.
-        """
-        await self._live.request([k for k, e in self._exposes.items() if e.gettable])
+        gettable = [key for key, e in self._exposes.items() if e.gettable]
+        await self._live.request(gettable)
 
     @cached_property
     def _exposes(self) -> dict[str, Expose]:
@@ -412,11 +378,6 @@ class Device(_Controllable):
         yield from self.raw_features
 
 
-def identifies(identifier: str, device: Device) -> bool:
-    """Whether `identifier` is the device's friendly name or IEEE address."""
-    return identifier == device.name or normalize_ieee(identifier) == device.ieee
-
-
 class GroupMember(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -425,8 +386,6 @@ class GroupMember(BaseModel):
 
 
 class Group(_Controllable):
-    """A Zigbee group. Its capabilities are the controls all members share."""
-
     id: int
     members: tuple[GroupMember, ...] = ()
 
@@ -436,16 +395,14 @@ class Group(_Controllable):
 
 
 class DeviceCollection(Sequence[Device]):
-    """An immutable, filterable list of devices."""
-
     def __init__(self, devices: Iterable[Device] = ()) -> None:
         self._devices = tuple(devices)
 
     @overload
     def __getitem__(self, index: int) -> Device: ...
     @overload
-    def __getitem__(self, index: slice) -> "DeviceCollection": ...
-    def __getitem__(self, index: int | slice) -> "Device | DeviceCollection":
+    def __getitem__(self, index: slice) -> DeviceCollection: ...
+    def __getitem__(self, index: int | slice) -> Device | DeviceCollection:
         if isinstance(index, slice):
             return DeviceCollection(self._devices[index])
         return self._devices[index]
@@ -470,12 +427,7 @@ class DeviceCollection(Sequence[Device]):
 
     def with_capability(
         self, kind: type[Capability], *, include_unusable: bool = False
-    ) -> "DeviceCollection":
-        """Devices exposing `kind`.
-
-        The coordinator and unsupported, disabled or not fully interviewed
-        devices are skipped unless `include_unusable` is set.
-        """
+    ) -> DeviceCollection:
         return self.filter(
             lambda d: (
                 (include_unusable or d.usable)
@@ -485,16 +437,16 @@ class DeviceCollection(Sequence[Device]):
 
     def with_feature(
         self, key: str, *, include_unusable: bool = False
-    ) -> "DeviceCollection":
+    ) -> DeviceCollection:
         return self.filter(
             lambda d: (include_unusable or d.usable) and d.has_feature(key)
         )
 
-    def in_room(self, room: str) -> "DeviceCollection":
+    def in_room(self, room: str) -> DeviceCollection:
         return self.filter(lambda d: d.room == room)
 
-    def in_group(self, group: Group) -> "DeviceCollection":
+    def in_group(self, group: Group) -> DeviceCollection:
         return self.filter(lambda d: d.ieee in group.member_ieees)
 
-    def filter(self, predicate: Callable[[Device], bool]) -> "DeviceCollection":
+    def filter(self, predicate: Callable[[Device], bool]) -> DeviceCollection:
         return DeviceCollection(d for d in self._devices if predicate(d))

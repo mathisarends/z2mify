@@ -1,5 +1,3 @@
-"""Exposes mapped to typed capabilities, and the controls a group shares."""
-
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Annotated
 
@@ -7,7 +5,7 @@ from pydantic import Field
 
 from z2mify.capabilities.capability import Capability, RawFeature
 from z2mify.capabilities.controls import Climate, ControlField, Cover, Fan, Lock
-from z2mify.capabilities.lights import ColorMode, Light
+from z2mify.capabilities.lights import ColorMode, Light, ValueRange
 from z2mify.capabilities.sensors import (
     CO2,
     PM10,
@@ -89,13 +87,11 @@ type AnyCapability = Annotated[
     | RawFeature,
     Field(discriminator="type"),
 ]
-"""Any concrete capability, discriminated on its `type`."""
 
 
 def build_capabilities(
     exposes: Iterable[Expose],
 ) -> tuple[list[AnyCapability], list[RawFeature]]:
-    """Map a device's exposes to typed capabilities and raw features."""
     builder = _Builder()
     for expose in exposes:
         builder.add(expose)
@@ -103,7 +99,6 @@ def build_capabilities(
 
 
 def shared_controls(members: Sequence[Sequence[Capability]]) -> list[AnyCapability]:
-    """Controls every group member supports, addressed with plain group keys."""
     if not members:
         return []
     shared: list[AnyCapability] = []
@@ -120,7 +115,6 @@ def shared_controls(members: Sequence[Sequence[Capability]]) -> list[AnyCapabili
 def find_default[C: Capability](
     capabilities: Iterable[Capability], kind: type[C]
 ) -> C | None:
-    """The endpoint-less instance of `kind`, or the only one there is."""
     found = [c for c in capabilities if isinstance(c, kind)]
     for capability in found:
         if capability.endpoint is None:
@@ -129,14 +123,18 @@ def find_default[C: Capability](
 
 
 def _shared_light(lights: Sequence[Light]) -> Light:
-    def common_range(ranges: list[tuple[int, int] | None]) -> tuple[int, int] | None:
+    def common_range(ranges: list[ValueRange | None]) -> ValueRange | None:
         if any(r is None for r in ranges):
             return None
         bounds = [r for r in ranges if r is not None]
-        return max(r[0] for r in bounds), min(r[1] for r in bounds)
+        low = max(r.low for r in bounds)
+        high = min(r.high for r in bounds)
+        return ValueRange(low, high)
 
-    brightness = common_range([light.brightness_range for light in lights])
-    color_temp = common_range([light.color_temp_range for light in lights])
+    brightness_ranges = [light.brightness_range for light in lights]
+    color_temp_ranges = [light.color_temp_range for light in lights]
+    brightness = common_range(brightness_ranges)
+    color_temp = common_range(color_temp_ranges)
     modes = set(lights[0].color_modes).intersection(
         *(light.color_modes for light in lights)
     )
@@ -229,15 +227,14 @@ class _Builder:
                 access = _union_access(f for f in features if f.key in keys)
                 self.capabilities.append(control.model_copy(update={"access": access}))
         for endpoint, found in self.illuminance.items():
-            # Before Zigbee2MQTT 2.0 `illuminance` was a raw sensor value and
-            # `illuminance_lux` the lux reading; since 2.0 `illuminance` is lux.
-            lux = found.get("illuminance_lux") or found["illuminance"]
+            lux_before_z2m_2_0 = found.get("illuminance_lux")
+            lux = lux_before_z2m_2_0 or found["illuminance"]
             self.capabilities.append(_numeric(Illuminance, lux, endpoint))
-            if "illuminance_lux" in found and "illuminance" in found:
+            if lux_before_z2m_2_0 is not None and "illuminance" in found:
                 self.raw.append(_raw_feature(found["illuminance"]))
         for endpoint, found in self.power.items():
-            if "power" not in found and "energy" not in found:
-                # A battery sensor's `voltage` is not a power meter.
+            measures_power = "power" in found or "energy" in found
+            if not measures_power:
                 self.raw.extend(_raw_feature(e) for e in found.values())
                 continue
             self.capabilities.append(
@@ -254,7 +251,6 @@ class _Builder:
 
     def _add_control(self, expose: SpecificExpose) -> None:
         for feature in keyed(expose):
-            # Keep existing RawFeature subscriptions for individual properties.
             self.raw.append(_raw_feature(feature))
             if isinstance(feature, BinaryExpose | NumericExpose | EnumExpose):
                 group = (expose.type, feature.endpoint)
@@ -306,7 +302,7 @@ class _Builder:
                 value_on=state.value_on,
                 value_off=state.value_off,
                 brightness_key=key_of(brightness),
-                brightness_range=_int_range(brightness, default=(0, 254)),
+                brightness_range=_int_range(brightness, default=ValueRange(0, 254)),
                 color_temp_key=key_of(color_temp),
                 color_temp_range=_int_range(color_temp, default=None),
                 color_key=colors[0][0].key if colors else None,
@@ -386,13 +382,13 @@ def _raw_feature(expose: Expose) -> RawFeature:
 
 
 def _int_range(
-    expose: NumericExpose | None, *, default: tuple[int, int] | None
-) -> tuple[int, int] | None:
+    expose: NumericExpose | None, *, default: ValueRange | None
+) -> ValueRange | None:
     match expose:
         case None:
             return None
         case NumericExpose(value_min=float(low), value_max=float(high)):
-            return round(low), round(high)
+            return ValueRange(round(low), round(high))
         case _:
             return default
 

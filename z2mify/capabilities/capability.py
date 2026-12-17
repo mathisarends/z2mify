@@ -17,8 +17,6 @@ from z2mify.live import LiveEntity
 
 
 class CapabilityType(StrEnum):
-    """What a capability is; also its attribute name on `Device`."""
-
     TEMPERATURE = "temperature"
     HUMIDITY = "humidity"
     PRESSURE = "pressure"
@@ -51,12 +49,6 @@ class CapabilityType(StrEnum):
 
 
 class Capability(BaseModel):
-    """Base class of every capability.
-
-    `type` is the snake_case attribute the capability is reachable under on a
-    device; `name` adds the endpoint for multi-endpoint devices (`switch_l1`).
-    """
-
     model_config = ConfigDict(frozen=True)
 
     type: CapabilityType
@@ -74,7 +66,6 @@ class Capability(BaseModel):
 
     @property
     def keys(self) -> tuple[str, ...]:
-        """The state payload keys this capability reads."""
         raise NotImplementedError
 
     @computed_field
@@ -104,8 +95,6 @@ class Capability(BaseModel):
 
 
 class RawFeature(Capability):
-    """An expose z2mify has no typed capability for, preserved as-is."""
-
     type: Literal[CapabilityType.RAW] = CapabilityType.RAW
 
     feature: str

@@ -171,11 +171,13 @@ typed the same way (`NumericExpose`, `BinaryExpose`, `LightExpose`, … on an
 `ExposeType` enum), with `UnknownExpose` for types z2mify does not know yet.
 
 Units, ranges and enum values come from the expose and stay on the capability,
-for example `lamp.light.brightness_range == (0, 254)`. Multi-endpoint devices
-get one capability per endpoint: `wall.switches["left"]`. Exposes without a
-typed capability are kept in `device.raw_features`, so nothing is lost. An
-expose that does not follow Zigbee2MQTT's schema is logged and left out; the
-rest of the device keeps working.
+for example `lamp.light.brightness_range == (0, 254)`, whose bounds are also
+available as `.low` and `.high`. `brightness_range` counts device steps,
+`color_temp_range` mireds and `kelvin_range` Kelvin. Multi-endpoint devices get
+one capability per endpoint: `wall.switches["left"]`. Exposes without a typed
+capability are kept in `device.raw_features`, so nothing is lost. An expose that
+does not follow Zigbee2MQTT's schema is logged and left out; the rest of the
+device keeps working.
 
 ### Thermostats and HVAC
 
@@ -241,11 +243,12 @@ controls are limited to shared switches and lights.
 
 ### Access any advertised property
 
-`device.exposes` contains the typed expose tree. `device.features` maps each
-MQTT property to a live `Feature`, including properties already covered by
-typed capabilities. Use the actual payload key, such as `state_right`. A
-composite like `color` is one property with an object value. Its nested
-`x` and `y` are not separate MQTT properties.
+`device.exposes` contains the typed tree of [Zigbee2MQTT's
+exposes](https://www.zigbee2mqtt.io/guide/usage/exposes.html). `device.features`
+maps each MQTT property to a live `Feature`, including properties already
+covered by typed capabilities. Use the actual payload key, such as
+`state_right`. A composite like `color` is one property with an object value.
+Its nested `x` and `y` are not separate MQTT properties.
 
 ```python
 from z2mify import StateReported
@@ -462,15 +465,16 @@ await z2m.group("living_room").light.turn_off()
 await device.set({"state_l2": "ON"})  # raw payload
 ```
 
-The API uses friendly units: brightness is 0.0–1.0 and color temperature is in
-Kelvin; z2mify converts to Zigbee2MQTT's 0–254 and mireds. Values are checked
-against the expose before anything is published, so invalid input raises
-`ValueError` locally. Commands are fire-and-forget; `confirm=True` waits until
-the state topic reflects the change and raises `CommandTimeout` otherwise.
-In a raw payload, options that are never reported, such as `transition`, do not
-hold up the confirmation. A payload of write-only properties raises
-`ValueError` with `confirm=True`.
-Groups offer the controls all their members share.
+The API uses friendly units for commands and `LightState`: brightness is 0.0–1.0
+and color temperature is in Kelvin; z2mify converts to Zigbee2MQTT's 0–254 and
+mireds. `transition` is in seconds, and `color` is `"#rrggbb"` or a CIE `(x, y)`
+pair. Values are checked against the expose before anything is published, so
+invalid input raises `ValueError` locally. Commands are fire-and-forget;
+`confirm=True` waits until the state topic reflects the change and raises
+`CommandTimeout` otherwise. In a raw payload, options that are never reported,
+such as `transition`, do not hold up the confirmation. A payload of write-only
+properties raises `ValueError` with `confirm=True`. Groups offer the controls
+all their members share.
 
 ## Rooms
 
@@ -493,6 +497,13 @@ Zigbee2MQTT. It keeps retained messages, obeys `/set` and answers `/get`.
 Use `FakeZ2M(cache_state=False)` for bridges with `advanced.cache_state`
 disabled. Each `report()` then publishes only its supplied fields. The fake
 still maintains the merged device state for `state()` and `/get`.
+
+It can also misbehave: `drop_connections()` closes every session,
+`online = False` makes new connections fail with `ConnectionFailed`,
+`set_bridge_state(online=False)` reports Zigbee2MQTT itself as stopped, and
+`FakeZ2M(respond_to_commands=False)` records commands without obeying them.
+After a raw `publish()`, `await fake.settle()` waits until every client has
+processed it.
 
 ```python
 from z2mify.testing import FakeZ2M, numeric, switch

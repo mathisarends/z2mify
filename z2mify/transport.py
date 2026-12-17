@@ -1,15 +1,9 @@
-"""The MQTT boundary, public API for `Z2M(transport=...)`.
-
-`Z2M` talks to a broker through `Transport` and `Session` only, so tests and
-consumers can swap the broker for `z2mify.testing.FakeZ2M` or build their own
-`MqttTransport`.
-"""
-
 import ssl
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Self
 from urllib.parse import unquote, urlsplit
 
 import aiomqtt
@@ -60,11 +54,7 @@ class BrokerAddress:
     password: str | None = field(default=None, repr=False)
 
     @classmethod
-    def parse(cls, url: str) -> "BrokerAddress":
-        """Parse `mqtt://user:pass@host:port` or `mqtts://...` (TLS).
-
-        Raises `ValueError` for other URLs, without quoting their credentials.
-        """
+    def parse(cls, url: str) -> Self:
         if "://" not in url:
             url = f"mqtt://{url}"
         parts = urlsplit(url)
@@ -76,8 +66,6 @@ class BrokerAddress:
         try:
             port = parts.port
         except ValueError:
-            # An unescaped `/` or `#` ends the host early, so the original message
-            # would quote a part of the password as the port.
             raise ValueError(
                 "The broker URL has no valid port; percent-encode special "
                 "characters in the credentials"
@@ -90,14 +78,15 @@ class BrokerAddress:
             password=unquote(parts.password) if parts.password else None,
         )
 
+    def with_credentials(self, *, username: str | None, password: str | None) -> Self:
+        return replace(
+            self,
+            username=username if username is not None else self.username,
+            password=password if password is not None else self.password,
+        )
+
 
 class MqttTransport(Transport):
-    """Connects with aiomqtt.
-
-    On Windows, aiomqtt 2 needs a selector event loop:
-    `asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)`.
-    """
-
     def __init__(self, address: BrokerAddress, *, client_id: str) -> None:
         self._address = address
         self._client_id = client_id

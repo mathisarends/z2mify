@@ -21,12 +21,21 @@ All notable changes to this project are documented here. The format follows
   and waits for the device registry as long as it takes.
 - `FakeZ2M.update_device()` changes the exposes and other registry fields of a
   device.
+- `Light.brightness_range`, `color_temp_range` and `kelvin_range` are
+  `ValueRange` tuples with `low` and `high`, and the entries of
+  `FakeZ2M.commands` have `name`, `command` and `payload`. Both still unpack and
+  compare like plain tuples.
 
 ### Changed
 
-- Development checks use Smelt 0.25.0 and its v3 policy. Smelt checks direct
+- Development checks use Smelt 0.26.0 and its v4 policy. Smelt checks direct
   MQTT imports and access to the capabilities facade, including supported
-  dynamic imports for module boundaries.
+  dynamic imports for module boundaries. It also reports unused definitions,
+  unnamed tuple records and tests that only check their own stubs. Ruff's
+  `BLE001` replaces the removed Smelt rule for broad exception handlers.
+- Only interfaces such as `Transport` and `Session` keep docstrings, so `help()`
+  and editors no longer show descriptions for the other classes and functions.
+  The README documents their behaviour.
 
 ### Fixed
 

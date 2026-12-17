@@ -1,10 +1,3 @@
-"""Typed capabilities, built from what a device exposes.
-
-A device is the sum of its capabilities: an Aqara climate sensor is
-`Temperature + Humidity + Pressure + Battery + LinkQuality`. Every capability
-reads its value from the shared live state, so reads never touch the network.
-"""
-
 from .capability import (
     Capability,
     CapabilityType,
@@ -24,6 +17,7 @@ from .lights import (
     ColorMode,
     Light,
     LightState,
+    ValueRange,
 )
 from .mapping import (
     AnyCapability,
@@ -103,6 +97,7 @@ __all__ = [
     "Tamper",
     "Temperature",
     "VOCIndex",
+    "ValueRange",
     "WaterLeak",
     "build_capabilities",
     "find_default",

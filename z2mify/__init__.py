@@ -1,5 +1,3 @@
-"""Typed async Python client for Zigbee2MQTT."""
-
 from .capabilities import (
     CO2,
     PM10,
@@ -40,6 +38,7 @@ from .capabilities import (
     Switch,
     Tamper,
     Temperature,
+    ValueRange,
     VOCIndex,
     WaterLeak,
 )
@@ -192,6 +191,7 @@ __all__ = [
     "UnknownExpose",
     "VOCIndex",
     "ValueChanged",
+    "ValueRange",
     "WaterLeak",
     "Z2MError",
 ]

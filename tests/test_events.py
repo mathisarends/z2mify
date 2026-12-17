@@ -282,8 +282,7 @@ async def test_rejects_value_lookups_by_non_capability_classes(fake: FakeZ2M) ->
 
     assert isinstance(report, StateReported)
     with pytest.raises(TypeError, match="capability class"):
-        # A class without a capability's `value` is the input under test.
-        report.value(LightState)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        report.value(LightState)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type] -- the wrong class is the input under test
 
 
 async def test_filters_by_device_group_and_event_class(fake: FakeZ2M) -> None:
@@ -463,8 +462,7 @@ async def test_failing_handlers_are_logged(
 def test_rejects_unknown_filter_kinds() -> None:
     fake = FakeZ2M()
     with pytest.raises(TypeError):
-        # A kind outside the declared types is the input under test.
-        fake.client().events(int)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        fake.client().events(int)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type] -- the wrong kind is the input under test
 
 
 async def test_value_changes_dump_to_json(fake: FakeZ2M) -> None:

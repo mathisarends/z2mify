@@ -1,11 +1,3 @@
-"""The mutable state behind each device and group.
-
-Public models are frozen snapshots of Zigbee2MQTT metadata. Their live values,
-availability and command channel sit here, shared by every snapshot of the
-same device, so a `Device` held across a rename still reads current state and
-sends commands to the current name.
-"""
-
 import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
@@ -21,16 +13,15 @@ from z2mify.exposes import (
     EnumExpose,
     Expose,
     NumericExpose,
-    same_value,
+    same_json_value,
 )
 
 type Expectation = Callable[[Any], bool]
 type Command = Literal["set", "get"]
-"""The topic suffix a command is published to: `<base>/<name>/<command>`."""
 
-# Zigbee2MQTT lower-cases `state` commands, so `toggle` is as valid as `TOGGLE`.
 _TOGGLE = "toggle"
 _STOP = "stop"
+_MILLISECONDS_PER_SECOND = 1000
 
 
 @dataclass(eq=False)
@@ -72,7 +63,6 @@ class LiveEntity:
         self.commander = None
 
     def merge(self, payload: Mapping[str, Any], received_at: datetime) -> None:
-        """Merge a (possibly partial) state report into the cache."""
         seen = _parse_last_seen(payload.get("last_seen"))
         at = seen or received_at
         for key, value in payload.items():
@@ -134,17 +124,16 @@ class LiveEntity:
 
 
 def expect_reported(wanted: JsonValue, expose: Expose | None) -> Expectation:
-    # A toggle depends on the previous state. A colour may be reported in
-    # another colour space. In both cases only a fresh report is required.
-    if isinstance(wanted, dict | list) or _is_command(wanted, _TOGGLE):
-        return _present
+    depends_on_previous_state = _is_command(wanted, _TOGGLE)
+    may_return_in_another_color_space = isinstance(wanted, dict | list)
+    if depends_on_previous_state or may_return_in_another_color_space:
+        return _any_report
     match expose:
         case BinaryExpose(value_toggle=toggle) if toggle is not None:
-            if same_value(wanted, toggle):
-                return _present
+            if same_json_value(wanted, toggle):
+                return _any_report
         case EnumExpose(name="state") if _is_command(wanted, _STOP):
-            # A stopped cover reports where it stands, as `OPEN` or `CLOSE`.
-            return _present
+            return _any_report
         case NumericExpose(presets=presets) if isinstance(wanted, str):
             for preset in presets:
                 if preset.name == wanted:
@@ -159,22 +148,18 @@ def expect_value(wanted: object) -> Expectation:
         return lambda actual: (
             isinstance(actual, str) and actual.upper() == wanted.upper()
         )
-    return lambda actual: same_value(actual, wanted)
+    return lambda actual: same_json_value(actual, wanted)
 
 
 def _is_command(wanted: object, command: str) -> bool:
     return isinstance(wanted, str) and wanted.lower() == command
 
 
-def _present(_: object) -> bool:
+def _any_report(_: object) -> bool:
     return True
 
 
 def _parse_last_seen(raw: object) -> datetime | None:
-    """Read `last_seen` in every format Zigbee2MQTT publishes.
-
-    `ISO_8601`, `ISO_8601_local` are strings, `epoch` is milliseconds.
-    """
     if isinstance(raw, str):
         try:
             seen = datetime.fromisoformat(raw)
@@ -182,12 +167,11 @@ def _parse_last_seen(raw: object) -> datetime | None:
             return None
         return seen.astimezone(UTC) if seen.tzinfo else seen.replace(tzinfo=UTC)
     if isinstance(raw, int | float) and not isinstance(raw, bool) and raw > 0:
-        return datetime.fromtimestamp(raw / 1000, UTC)
+        return datetime.fromtimestamp(raw / _MILLISECONDS_PER_SECOND, UTC)
     return None
 
 
 def parse_availability(payload: object) -> bool | None:
-    """Read `{"state": "online"}` (Zigbee2MQTT >= 1.30) and bare `online`."""
     state = payload.get("state") if isinstance(payload, dict) else payload
     if state == "online":
         return True

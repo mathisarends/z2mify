@@ -30,23 +30,10 @@ from z2mify.transport import BrokerAddress, Message, MqttTransport, Session, Tra
 
 logger = logging.getLogger(__name__)
 
-# After `bridge/devices` arrives, wait this long at most for `bridge/groups`
-# and the end of the retained burst, so callers start with a full cache.
-_SETTLE_SECONDS = 2.0
+_MAX_RETAINED_BURST_SECONDS = 2.0
 
 
 class Z2M(Commander):
-    """The single entry point: a connection to one Zigbee2MQTT instance.
-
-    Entering the context connects, subscribes and waits until the device
-    registry is loaded, so callers never see an empty client.
-
-    ```python
-    async with Z2M("mqtt://homeserver") as z2m:
-        print(z2m.device("arbeitszimmer/klima").temperature.value)
-    ```
-    """
-
     def __init__(
         self,
         url: str = "mqtt://localhost:1883",
@@ -63,15 +50,6 @@ class Z2M(Commander):
         transport: Transport | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
-        """Configure the client; nothing connects until `connect()`.
-
-        `url` may carry credentials (`mqtt://user:pass@host`); `username` and
-        `password` override them. `mqtts://` connects with TLS. `transport`
-        replaces the MQTT connection, e.g. with `FakeZ2M` in tests. `clock`
-        stamps events and state updates (default: the current UTC time).
-        With `ready_timeout=None`, `connect()` waits as long as it takes and
-        retries an unreachable broker.
-        """
         self.base_topic = base_topic.rstrip("/")
         self.client_id = (
             client_id if client_id is not None else f"z2mify-{secrets.token_hex(4)}"
@@ -81,15 +59,9 @@ class Z2M(Commander):
         self._sync_timeout = sync_timeout
         self._backoff = reconnect_backoff
         if transport is None:
-            address = BrokerAddress.parse(url)
-            if username is not None or password is not None:
-                address = BrokerAddress(
-                    host=address.host,
-                    port=address.port,
-                    tls=address.tls,
-                    username=username if username is not None else address.username,
-                    password=password if password is not None else address.password,
-                )
+            address = BrokerAddress.parse(url).with_credentials(
+                username=username, password=password
+            )
             transport = MqttTransport(address, client_id=self.client_id)
         self._transport = transport
         self._clock = clock if clock is not None else _now
@@ -124,13 +96,6 @@ class Z2M(Commander):
 
     @property
     def bridge_online(self) -> bool | None:
-        """Whether Zigbee2MQTT itself is running; `None` while unknown.
-
-        It is unknown until Zigbee2MQTT reported and while the broker is
-        unreachable. `connected` is about the broker. Zigbee2MQTT can stop
-        while the broker stays up; then no reports arrive and cached values
-        grow old.
-        """
         return self._decoder.bridge_online
 
     @property
@@ -138,14 +103,6 @@ class Z2M(Commander):
         return self._command_timeout
 
     async def connect(self) -> None:
-        """Connect and wait for the device registry.
-
-        Raises `ConnectionFailed` when the broker is unreachable and
-        `NotReady` when Zigbee2MQTT does not publish `bridge/devices` within
-        `ready_timeout`. With `ready_timeout=None` it raises neither and retries
-        until both are there. After the first connection, the client reconnects
-        on its own with exponential backoff.
-        """
         if self._task is not None:
             raise Z2MError(
                 "Already connected; create a new Z2M for a second connection"
@@ -174,7 +131,9 @@ class Z2M(Commander):
                 f"within {self.ready_timeout:g} s; check base_topic"
             ) from None
         try:
-            async with asyncio.timeout(min(_SETTLE_SECONDS, self._sync_timeout)):
+            async with asyncio.timeout(
+                min(_MAX_RETAINED_BURST_SECONDS, self._sync_timeout)
+            ):
                 await self._settled.wait()
         except TimeoutError:
             if self._echo_received:
@@ -206,10 +165,6 @@ class Z2M(Commander):
         return self._decoder.devices
 
     def device(self, name: str | None = None, *, ieee: str | None = None) -> Device:
-        """Look a device up by friendly name or by IEEE address.
-
-        Raises `DeviceNotFound` for unknown devices.
-        """
         return self._decoder.device(name, ieee=ieee)
 
     @property
@@ -232,15 +187,6 @@ class Z2M(Commander):
         event: type[Event] | tuple[type[Event], ...] | None = None,
         maxsize: int = 1000,
     ) -> EventStream:
-        """Stream events, filtered on the way in.
-
-        Positional filters are capability classes (only `ValueChanged` for
-        them) or event classes. All filters combine with AND. `feature=`
-        selects reports containing that MQTT property, including repeated
-        values. Together with `ValueChanged` or a capability class it selects
-        the changes of capabilities reading that property, and with `Action`
-        the gestures it reports.
-        """
         event_filter = EventFilter.build(
             kinds,
             device=device,
@@ -261,10 +207,6 @@ class Z2M(Commander):
         group: str | Group | None = None,
         feature: str | None = None,
     ) -> Callable[[], None]:
-        """Call `handler` (sync or async) for matching events.
-
-        Returns a function that unsubscribes the handler.
-        """
         if kinds is None:
             kinds = ()
         elif not isinstance(kinds, tuple):
@@ -279,13 +221,6 @@ class Z2M(Commander):
         return self._bus.subscribe(event_filter, handler)
 
     async def sync(self) -> None:
-        """Wait for earlier messages in this session to reach synchronous handlers.
-
-        This takes one broker round trip. The boundary is the echoed marker
-        in the incoming stream. Async handlers and consumers may still be busy.
-        Raises `ConnectionFailed` without a session or on disconnect, and
-        `SyncTimeout` if the round trip exceeds `sync_timeout` seconds.
-        """
         session = self._session
         if session is None:
             raise ConnectionFailed("Not connected to the MQTT broker")
@@ -320,8 +255,6 @@ class Z2M(Commander):
                     await self._listen(session, first)
                 raise ConnectionFailed("The broker closed the connection")
             except Exception as error:
-                # Anything that ends a session (including TLS or socket errors
-                # aiomqtt does not wrap) is a connection failure to retry.
                 if not isinstance(error, ConnectionFailed):
                     logger.exception("MQTT session failed unexpectedly")
                     error = ConnectionFailed(f"MQTT session failed: {error!r}")
@@ -356,14 +289,11 @@ class Z2M(Commander):
             self._pending_syncs.clear()
 
     async def _receive(self, session: Session, marker: bytes) -> None:
-        # A broker can accept a publish without delivering its echo. A reconnect
-        # must either finish replay or start a fresh session with a new marker.
-        # A broker that never echoed anything would not echo the next marker
-        # either, e.g. for an account that may only read.
-        watched = self._resyncing and self._echo_received
-        watchdog = asyncio.timeout(self._sync_timeout if watched else None)
+        broker_echoes_markers = self._echo_received
+        must_finish_replay = self._resyncing and broker_echoes_markers
+        watchdog = asyncio.timeout(self._sync_timeout if must_finish_replay else None)
         fallback: asyncio.TimerHandle | None = None
-        if self._resyncing and not watched:
+        if self._resyncing and not broker_echoes_markers:
             fallback = asyncio.get_running_loop().call_later(
                 self._sync_timeout, self._finish_replay
             )
@@ -390,8 +320,8 @@ class Z2M(Commander):
                 self._echo_received = True
                 point.echoed.set()
                 return
-            # Only this session's own echo marks the end of its retained burst.
-            if message.payload != self._replay_marker:
+            ends_own_retained_burst = message.payload == self._replay_marker
+            if not ends_own_retained_burst:
                 return
             self._echo_received = True
             self._finish_replay()
@@ -427,8 +357,6 @@ class _SyncPoint:
         self._task = asyncio.create_task(self._round_trip(session, topic))
 
     async def wait(self, seconds: float) -> None:
-        # A disconnect can interrupt publish itself. Waiting separately keeps
-        # cancellation of the caller distinct from cancellation by the session.
         try:
             done, _ = await asyncio.wait({self._task}, timeout=seconds)
             if not done:

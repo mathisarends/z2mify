@@ -1,5 +1,3 @@
-"""Capabilities that only report: measurements, flags and the power meter."""
-
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, JsonValue, computed_field
@@ -101,29 +99,21 @@ class BinarySensor(Capability):
 
 
 class Occupancy(BinarySensor):
-    """Motion, typically from a PIR sensor: `True` after movement, until a timeout."""
-
     type: Literal[CapabilityType.OCCUPANCY] = CapabilityType.OCCUPANCY
 
 
 class Presence(BinarySensor):
-    """Someone is there, from a mmWave radar that also sees people who sit still."""
-
     type: Literal[CapabilityType.PRESENCE] = CapabilityType.PRESENCE
 
 
 class Contact(BinarySensor):
-    """`True` means closed, following Zigbee2MQTT."""
-
     type: Literal[CapabilityType.CONTACT] = CapabilityType.CONTACT
 
     @computed_field
     @property
     def value(self) -> bool | None:
-        # Zigbee2MQTT declares `contact` with value_on=false ("on" is the
-        # open/alarm state), so the raw boolean already means "closed".
-        raw = self._raw(self.key)
-        return raw if isinstance(raw, bool) else None
+        closed = self._raw(self.key)
+        return closed if isinstance(closed, bool) else None
 
 
 class WaterLeak(BinarySensor):
@@ -154,13 +144,9 @@ class PowerReading(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     power: float | None
-    """W"""
     energy: float | None
-    """kWh"""
     voltage: float | None
-    """V"""
     current: float | None
-    """A"""
 
 
 class PowerMeter(Capability):

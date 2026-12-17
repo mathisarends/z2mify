@@ -242,7 +242,9 @@ async def test_rejects_nonfinite_reports_without_poisoning_state(
     assert "State contains a non-finite number" in caplog.text
 
 
-async def test_reads_bare_availability_payloads(fake: FakeZ2M) -> None:
+async def test_reads_bare_availability_payloads_of_zigbee2mqtt_before_1_30(
+    fake: FakeZ2M,
+) -> None:
     async with fake.client() as z2m:
         fake.publish(f"zigbee2mqtt/{KLIMA}/availability", b"offline")
         await fake.settle()
@@ -390,13 +392,12 @@ async def test_missing_replay_echo_restarts_only_the_stalled_session() -> None:
 async def test_reconnects_once_without_access_to_the_sync_topic(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    broker = _DelayedEcho()
-    # Like Mosquitto for an account that may only read: publishes just vanish.
-    broker.delay = True
-    async with broker.client(client_id="test", sync_timeout=0.05) as z2m:
+    read_only_broker = _DelayedEcho()
+    read_only_broker.delay = True
+    async with read_only_broker.client(client_id="test", sync_timeout=0.05) as z2m:
         assert f"has not echoed a message on {SYNC_TOPIC}" in caplog.text
         events = z2m.events(ConnectionLost, ConnectionRestored, Resynced)
-        await broker.drop_connections()
+        await read_only_broker.drop_connections()
         await asyncio.sleep(0.25)
         assert z2m.connected
         events.close()
@@ -604,7 +605,6 @@ async def test_survives_unexpected_errors_while_handling(
         def explode(event: object) -> None:
             raise RuntimeError("handler bug")
 
-        # A handler error is contained by the bus; a registry error by the client.
         z2m.on(None, explode)
         fake.publish(
             "zigbee2mqtt/bridge/groups",

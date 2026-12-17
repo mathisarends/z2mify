@@ -1,5 +1,3 @@
-"""Controls per endpoint, built from the exposes of a climate, cover, fan or lock."""
-
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, JsonValue, computed_field
@@ -40,8 +38,6 @@ class _EndpointControl(Capability):
 
 
 class ClimateState(BaseModel):
-    """Temperatures use the units advertised by the thermostat."""
-
     model_config = ConfigDict(frozen=True)
 
     local_temperature: float | None = None
@@ -54,8 +50,6 @@ class ClimateState(BaseModel):
 
 
 class Climate(_EndpointControl):
-    """One climate endpoint. Heating and cooling setpoints are independent."""
-
     type: Literal[CapabilityType.CLIMATE] = CapabilityType.CLIMATE
     local_sensor: NumericExpose | None = None
     heating_setpoint: NumericExpose | None = None
@@ -121,7 +115,6 @@ class Climate(_EndpointControl):
     async def set_temperature(
         self, temperature: float, *, confirm: bool = False
     ) -> None:
-        """Set the current or occupied heating setpoint."""
         await self._write(self.heating_setpoint, temperature, confirm=confirm)
 
     async def set_cooling_temperature(
@@ -274,7 +267,6 @@ class Lock(_EndpointControl):
 
     @property
     def is_locked(self) -> bool | None:
-        """The binary state only. The separate lock_state can report a partial lock."""
         return self._binary(self.state_expose)
 
     @property

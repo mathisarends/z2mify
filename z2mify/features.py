@@ -1,5 +1,3 @@
-"""Live access to the payload properties advertised by Zigbee2MQTT."""
-
 from datetime import datetime
 from typing import Self
 
@@ -17,8 +15,6 @@ from z2mify.live import LiveEntity, expect_reported
 
 
 class Feature(BaseModel):
-    """One MQTT property in its native units, including typed capabilities' keys."""
-
     model_config = ConfigDict(frozen=True)
 
     expose: Expose
