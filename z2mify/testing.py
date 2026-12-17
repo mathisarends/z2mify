@@ -1,19 +1,3 @@
-"""Test helpers: an in-memory broker that behaves like Zigbee2MQTT.
-
-```python
-fake = FakeZ2M()
-fake.add_device("buero/klima", exposes=[numeric("temperature", unit="°C")])
-async with fake.client() as z2m:
-    await fake.report("buero/klima", {"temperature": 21.5})
-    assert z2m.device("buero/klima").temperature.value == 21.5
-```
-
-The fake keeps retained messages, answers `/set` by merging the payload into
-the device state and publishing it (like a device that obeys), and answers
-`/get` with the current state. Like Zigbee2MQTT it reports itself online on
-the retained `bridge/state` unless `publish_registry` is false.
-"""
-
 import asyncio
 import json
 import secrets
@@ -33,20 +17,12 @@ _READ_WRITE = int(Access.PUBLISHED | Access.SETTABLE | Access.GETTABLE)
 
 
 class RecordedCommand(NamedTuple):
-    """A command a client published; compares like `(name, command, payload)`."""
-
     name: str
     command: str
-    """`"set"` or `"get"`."""
     payload: Payload
 
 
 class FakeZ2M(Transport):
-    """A Zigbee2MQTT bridge and MQTT broker in memory.
-
-    Pass it as `transport=` to `Z2M`, or use `client()`.
-    """
-
     def __init__(
         self,
         *,
@@ -61,9 +37,7 @@ class FakeZ2M(Transport):
         self.respond_to_commands = respond_to_commands
         self._cache_state = cache_state
         self.online = True
-        """When false, new connections fail with `ConnectionFailed`."""
         self.commands: list[RecordedCommand] = []
-        """Every `/set` and `/get` a client published, in order."""
         self._devices: list[Payload] = [dict(d) for d in devices]
         self._groups: list[Payload] = [dict(g) for g in groups]
         self._states: dict[str, Payload] = {}
@@ -73,7 +47,6 @@ class FakeZ2M(Transport):
         self._publish_startup()
 
     def client(self, **options: Any) -> Z2M:
-        """A `Z2M` connected to this fake, with short timeouts for tests."""
         options.setdefault("ready_timeout", 2.0)
         options.setdefault("reconnect_backoff", (0.01, 0.05))
         return Z2M(base_topic=self.base_topic, transport=self, **options)
@@ -102,7 +75,6 @@ class FakeZ2M(Transport):
         power_source: str = "Battery",
         **entry: Any,
     ) -> str:
-        """Add a device to `bridge/devices` and return its IEEE address."""
         ieee = ieee or f"0x{secrets.token_hex(8)}"
         self._devices.append(
             {
@@ -123,7 +95,6 @@ class FakeZ2M(Transport):
     def update_device(
         self, name: str, *, exposes: Sequence[Payload] | None = None, **entry: Any
     ) -> None:
-        """Change a device's `bridge/devices` entry, e.g. when its interview ends."""
         for device in self._devices:
             if device["friendly_name"] == name:
                 if exposes is not None:
@@ -151,7 +122,6 @@ class FakeZ2M(Transport):
     def add_group(
         self, name: str, members: Iterable[str], *, group_id: int | None = None
     ) -> None:
-        """Add a group of the devices with the given friendly names."""
         ieees = {d["friendly_name"]: d["ieee_address"] for d in self._devices}
         self._groups.append(
             {
@@ -164,21 +134,20 @@ class FakeZ2M(Transport):
         self._publish_groups()
 
     def state(self, name: str) -> Payload:
-        """The device state the fake has published so far."""
         return dict(self._states.get(name, {}))
 
     async def report(self, name: str, payload: Payload, *, retain: bool = True) -> None:
-        """Publish a (partial) state report from a device, like Zigbee2MQTT."""
         state = self._states.setdefault(name, {})
         state.update(payload)
         topic = f"{self.base_topic}/{name}"
         self.publish(
             topic, _encode(state if self._cache_state else payload), retain=retain
         )
-        # Zigbee2MQTT excludes transient action fields from its state cache.
-        actions = self._action_keys.get(name, set())
+        advertised_actions = self._action_keys.get(name, set())
         for key in payload:
-            if key == "action" or key.startswith("action_") or key in actions:
+            named_like_action = key == "action" or key.startswith("action_")
+            is_transient = named_like_action or key in advertised_actions
+            if is_transient:
                 state.pop(key, None)
         await self.settle()
 
@@ -190,18 +159,15 @@ class FakeZ2M(Transport):
         await self.settle()
 
     async def set_bridge_state(self, *, online: bool) -> None:
-        """Report Zigbee2MQTT itself as started or stopped."""
         self._publish_bridge_state(online=online)
         await self.settle()
 
     async def drop_connections(self) -> None:
-        """Close every client session, as if the broker went away."""
         for session in list(self._sessions):
             session.close()
         await self.settle()
 
     async def settle(self) -> None:
-        """Wait until every connected client has processed its messages."""
         for _ in range(1000):
             await asyncio.sleep(0)
             if not any(s.pending for s in self._sessions):
@@ -210,7 +176,6 @@ class FakeZ2M(Transport):
             await asyncio.sleep(0)
 
     def publish(self, topic: str, payload: bytes, *, retain: bool = False) -> None:
-        """Publish a raw message to every subscribed client."""
         if retain:
             self._retain(topic, payload)
         for session in list(self._sessions):
@@ -249,11 +214,10 @@ class FakeZ2M(Transport):
         for key, value in body.items():
             if key == "transition":
                 continue
-            # Zigbee2MQTT lower-cases `state` commands before comparing them.
             if isinstance(value, str) and value.upper() == "TOGGLE":
                 value = "OFF" if state.get(key) == "ON" else "ON"
-            # A stopped cover reports where it stands; `STOP` is only a command.
-            if value == "STOP" and key.startswith("state"):
+            stops_cover = value == "STOP" and key.startswith("state")
+            if stops_cover:
                 value = state.get(key, "OPEN")
             if isinstance(value, dict) and isinstance(state.get(key), dict):
                 value = {**state[key], **value}
@@ -358,7 +322,6 @@ def light(
     color_temp: tuple[int, int] | None = (153, 500),
     color: bool = False,
 ) -> Payload:
-    """A light expose; `color_temp` is the mired range."""
     features: list[Payload] = [
         {
             "type": "binary",
@@ -410,7 +373,6 @@ def numeric(
     value_max: float | None = None,
     endpoint: str | None = None,
 ) -> Payload:
-    """A numeric expose, e.g. `numeric("temperature", unit="°C")`."""
     expose: Payload = {
         "type": "numeric",
         "name": name,
@@ -435,7 +397,6 @@ def binary(
     value_off: Any = False,
     access: int = _READ,
 ) -> Payload:
-    """A binary expose, e.g. `binary("occupancy")`."""
     return {
         "type": "binary",
         "name": name,
@@ -450,7 +411,6 @@ def switch(
     *,
     endpoint: str | None = None,
 ) -> Payload:
-    """A switch expose with an ON/OFF `state`, optionally per endpoint."""
     state = {
         "type": "binary",
         "name": "state",
@@ -483,7 +443,6 @@ def _advertised_actions(device: Payload) -> set[str]:
             try:
                 roots = parse_exposes(exposes)
             except ValueError:
-                # Malformed test fixtures must still reach the client for validation.
                 return set()
             return {
                 feature.key
@@ -496,7 +455,6 @@ def _advertised_actions(device: Payload) -> set[str]:
 
 
 def _topic_matches(topic_filter: str, topic: str) -> bool:
-    """MQTT topic filter matching with `+` and `#` wildcards."""
     filter_levels = topic_filter.split("/")
     topic_levels = topic.split("/")
     for index, level in enumerate(filter_levels):

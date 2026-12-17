@@ -1,5 +1,3 @@
-"""Typed async Python client for Zigbee2MQTT."""
-
 from .capabilities import (
     CO2,
     PM10,

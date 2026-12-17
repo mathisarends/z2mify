@@ -1,5 +1,3 @@
-"""Zigbee2MQTT traffic turned into devices, state and events, without I/O."""
-
 import json
 import logging
 from datetime import datetime
@@ -18,23 +16,6 @@ _COMMANDS: tuple[Command, ...] = get_args(Command.__value__)
 
 
 class Decoder:
-    """The synchronous core of `Z2M`: messages in, registry updates and events out.
-
-    It does no I/O and never reads the clock, so the same messages fed with the
-    same times always give the same events. That makes recorded traffic
-    replayable against a virtual clock:
-
-    ```python
-    decoder = Decoder()
-    for topic, payload, at in recording:
-        for event in decoder.feed(topic, payload, at=at):
-            ...
-    ```
-
-    Devices from a decoder without a `commander` cannot send commands; connect
-    a `Z2M` for that.
-    """
-
     def __init__(
         self,
         *,
@@ -51,10 +32,6 @@ class Decoder:
         return self._registry.devices
 
     def device(self, name: str | None = None, *, ieee: str | None = None) -> Device:
-        """Look a device up by friendly name or by IEEE address.
-
-        Raises `DeviceNotFound` for unknown devices.
-        """
         return self._registry.device(name, ieee=ieee)
 
     @property
@@ -72,41 +49,25 @@ class Decoder:
 
     @property
     def bridge_online(self) -> bool | None:
-        """Whether Zigbee2MQTT is running, from `bridge/state`; `None` until known."""
         return self._bridge_online
 
     def forget_bridge_state(self) -> None:
-        """Treat the bridge state as unknown, e.g. while the broker is unreachable.
-
-        The next `bridge/state` emits `BridgeStateChanged` again, even when it
-        repeats the state from before.
-        """
         self._bridge_online = None
 
     @property
     def devices_loaded(self) -> bool:
-        """Whether a `bridge/devices` message was decoded."""
         return self._registry.devices_loaded
 
     @property
     def groups_loaded(self) -> bool:
-        """Whether a `bridge/groups` message was decoded."""
         return self._registry.groups_loaded
 
     def reset_readiness(self) -> None:
-        """Wait for the next `bridge/devices` and `bridge/groups` again."""
         self._registry.reset_readiness()
 
     def feed(
         self, topic: str, payload: bytes, *, at: datetime, retained: bool = False
     ) -> list[AnyEvent]:
-        """Apply one MQTT message and return the events it caused, stamped `at`.
-
-        `retained` is the message's MQTT retain flag; the events carry it.
-        Topics outside `base_topic`, empty payloads (a cleared retained
-        message) and the client's own `/set` and `/get` give no events.
-        Malformed payloads are logged and skipped, with a `MessageSkipped`.
-        """
         relative = topic.removeprefix(f"{self.base_topic}/")
         if relative == topic or not payload:
             return []
@@ -118,7 +79,6 @@ class Decoder:
             logger.warning("Skipping malformed payload on %s: %s", topic, error)
             errors.append(str(error))
         except Exception as error:
-            # Payloads must never take the caller down.
             logger.exception("Failed to handle a message on %s", topic)
             errors.append(repr(error))
         return [
@@ -129,8 +89,7 @@ class Decoder:
             *events,
         ]
 
-    # One flat branch per kind of Zigbee2MQTT topic, checked in priority order.
-    def _route(  # noqa: PLR0911
+    def _route(  # noqa: PLR0911 -- one flat branch per topic kind, in priority order
         self, relative: str, payload: bytes, at: datetime, *, retained: bool
     ) -> list[AnyEvent]:
         registry = self._registry
@@ -175,5 +134,4 @@ def _availability(payload: bytes) -> Any:
     try:
         return json.loads(text)
     except ValueError:
-        # Zigbee2MQTT before 1.30 published bare `online` / `offline`.
         return text.strip()

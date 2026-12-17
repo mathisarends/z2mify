@@ -1,8 +1,3 @@
-"""`z2mify devices`: a debug listing of devices, capabilities and rooms.
-
-Everything beyond this belongs in consumers such as climago.
-"""
-
 import argparse
 import asyncio
 import json
@@ -78,7 +73,10 @@ def _value(capability: Capability) -> str:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="z2mify", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="z2mify",
+        description="A debug listing of devices, capabilities and rooms.",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     devices = commands.add_parser(
         "devices", help="list devices, capabilities and rooms"
@@ -102,6 +100,6 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _run(coroutine: Coroutine[Any, Any, str]) -> str:
-    # aiomqtt 2 needs add_reader, which Windows' default Proactor loop lacks.
-    factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
-    return asyncio.run(coroutine, loop_factory=factory)
+    on_windows = sys.platform == "win32"
+    loop_with_add_reader = asyncio.SelectorEventLoop if on_windows else None
+    return asyncio.run(coroutine, loop_factory=loop_with_add_reader)

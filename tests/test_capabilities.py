@@ -53,16 +53,23 @@ def test_ignores_values_of_the_wrong_type(registry: Registry) -> None:
     assert klima.battery.value is None
 
 
-def test_occupancy_and_contact_are_booleans(registry: Registry) -> None:
+def test_occupancy_is_a_boolean_and_illuminance_a_float(registry: Registry) -> None:
     registry.apply_state(
         "arbeitszimmer/bewegung", {"occupancy": True, "illuminance": 31}, AT
     )
-    registry.apply_state("flur/tuer", {"contact": True}, AT)
 
     assert registry.device("arbeitszimmer/bewegung").occupancy.value is True
     assert registry.device("arbeitszimmer/bewegung").illuminance.value == 31.0
-    # Zigbee2MQTT: contact=true means closed, although value_on is false.
-    assert registry.device("flur/tuer").contact.value is True
+
+
+def test_contact_is_true_when_closed_although_value_on_is_false(
+    registry: Registry,
+) -> None:
+    registry.apply_state("flur/tuer", {"contact": True}, AT)
+    contact = registry.device("flur/tuer").contact
+
+    assert contact.value_on is False
+    assert contact.value is True
 
 
 def test_switch_and_power_meter_values(registry: Registry) -> None:

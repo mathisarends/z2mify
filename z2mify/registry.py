@@ -1,9 +1,3 @@
-"""The device registry and state cache, fed with decoded Zigbee2MQTT payloads.
-
-Everything here is synchronous and transport-free; the client routes topics to
-these methods and publishes the returned events.
-"""
-
 import logging
 from collections import deque
 from collections.abc import Iterator, Mapping
@@ -47,9 +41,7 @@ from z2mify.rooms import RoomResolver, resolve_room
 
 logger = logging.getLogger(__name__)
 
-# State for names the registry does not know yet, e.g. a retained state that
-# arrives before `bridge/devices`, or a device's new name before the rename.
-_MAX_PENDING = 1024
+_MAX_REPORTS_OF_UNKNOWN_NAMES = 1024
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -94,7 +86,7 @@ class Registry:
         self._group_live: dict[int, LiveEntity] = {}
         self._by_name: dict[str, Device | Group] = {}
         self._pending: deque[_PendingState | _PendingAvailability] = deque(
-            maxlen=_MAX_PENDING
+            maxlen=_MAX_REPORTS_OF_UNKNOWN_NAMES
         )
         self._skipped: list[str] = []
         self.devices_loaded = False
@@ -143,7 +135,6 @@ class Registry:
         return name in self._by_name
 
     def take_skipped(self) -> list[str]:
-        """What was left out of the registry since the last call, and why."""
         skipped, self._skipped = self._skipped, []
         return skipped
 
@@ -297,7 +288,6 @@ class Registry:
             self._skipped.append(f"Malformed device entry: {_reason(error)}")
             match entry:
                 case {"ieee_address": str(address)}:
-                    # A malformed entry is no evidence that the device left.
                     return self._devices.get(normalize_ieee(address))
             return None
         ieee = normalize_ieee(parsed.ieee_address)
@@ -392,7 +382,6 @@ def _entries(payload: object) -> list[object]:
 
 
 def _reason(error: ValidationError) -> str:
-    """The error on one line, without quoting the payload like `str(error)`."""
     return "; ".join(
         ": ".join(filter(None, (".".join(map(str, detail["loc"])), detail["msg"])))
         for detail in error.errors(include_url=False, include_input=False)
@@ -424,18 +413,15 @@ def _registry_changes(
 def _updated(old: Device, device: Device, *, renamed: bool) -> bool:
     if old is device:
         return False
-    # `bridge/devices` also repeats on changes no `Device` field shows, such as
-    # bindings. A rename usually moves the room, which `DeviceRenamed` covers.
-    covered = {"name", "room"} if renamed else set()
+    covered_by_rename_event = {"name", "room"} if renamed else set()
     return any(
         getattr(old, field) != getattr(device, field)
         for field in Device.model_fields
-        if field not in covered
+        if field not in covered_by_rename_event
     )
 
 
 def _actions(report: StateReported) -> Iterator[Action]:
-    # A retained action is historical. A live repeat is a new button press.
     if report.retained:
         return
     keys = {
@@ -470,7 +456,6 @@ def _member_capabilities(
     key = str(endpoint)
     name = device._endpoint_names.get(key, key)
     specific = tuple(c for c in device.capabilities if c.endpoint in (key, name))
-    # An endpoint overrides only controls of the same kind, even when read-only.
     overridden = {c.type for c in specific}
     return specific + tuple(
         c

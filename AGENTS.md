@@ -21,9 +21,10 @@ Run `uv run smelt check --fail-on warning` after changing code or the policy.
 - Public models are frozen Pydantic v2 models that `model_dump()` to JSON.
 - Malformed payloads from Zigbee2MQTT are logged and skipped, never raised into
   consumer code.
-- Avoid comments and docstrings that merely restate what the code already says.
-  Add a comment only when it explains a non-obvious reason, constraint or
-  Zigbee2MQTT protocol detail.
+- Write no comments and no module docstrings. Only Protocols and abstract
+  classes have docstrings. Put the reason for a special case or a Zigbee2MQTT
+  protocol detail in a name or in a test named after it, and document behaviour
+  for consumers in `README.md`.
 - Document user-visible changes in `CHANGELOG.md` under `Unreleased`.
 
 Before finishing a change, run:
@@ -33,7 +34,8 @@ uv run prek run --all-files
 uv run pytest
 ```
 
-`prek` runs Ruff, mypy, ty, Pylint and Smelt from `uv.lock`. Give every
-`noqa`, `type: ignore` and `ty: ignore` a reason after ` -- ` or in a comment
-directly above. Use `# smelt: ignore[family/rule-name] -- reason` for an inline
-Smelt exception. Do not relax `smelt.yml` or record debt to pass a check.
+`prek` runs Ruff, mypy, ty, Pylint and Smelt from `uv.lock`. Give every `noqa`
+and `ty: ignore` a reason after ` -- `. mypy rejects that form, so write
+`# type: ignore[code]  # reason`. Use `# smelt: ignore[family/rule-name] -- reason`
+for an inline Smelt exception. Do not relax `smelt.yml` or record debt to pass a
+check.

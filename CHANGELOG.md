@@ -33,6 +33,9 @@ All notable changes to this project are documented here. The format follows
   dynamic imports for module boundaries. It also reports unused definitions,
   unnamed tuple records and tests that only check their own stubs. Ruff's
   `BLE001` replaces the removed Smelt rule for broad exception handlers.
+- Only interfaces such as `Transport` and `Session` keep docstrings, so `help()`
+  and editors no longer show descriptions for the other classes and functions.
+  The README documents their behaviour.
 
 ### Fixed
 

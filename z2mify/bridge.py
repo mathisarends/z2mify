@@ -1,5 +1,3 @@
-"""Entries of `bridge/devices` and `bridge/groups`, as Zigbee2MQTT publishes them."""
-
 from pydantic import BaseModel, ConfigDict, Field
 
 from z2mify.device import DeviceType

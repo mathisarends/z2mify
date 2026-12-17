@@ -32,7 +32,6 @@ def bridge_groups() -> list[dict[str, Any]]:
 def pytest_asyncio_loop_factories(
     config: pytest.Config, item: pytest.Item
 ) -> Mapping[str, Callable[[], asyncio.AbstractEventLoop]]:
-    # aiomqtt 2 relies on add_reader, which Windows' default Proactor loop lacks.
     if sys.platform == "win32":
-        return {"selector": asyncio.SelectorEventLoop}
+        return {"selector_with_add_reader": asyncio.SelectorEventLoop}
     return {"default": asyncio.new_event_loop}

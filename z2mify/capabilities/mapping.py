@@ -1,5 +1,3 @@
-"""Exposes mapped to typed capabilities, and the controls a group shares."""
-
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Annotated
 
@@ -89,13 +87,11 @@ type AnyCapability = Annotated[
     | RawFeature,
     Field(discriminator="type"),
 ]
-"""Any concrete capability, discriminated on its `type`."""
 
 
 def build_capabilities(
     exposes: Iterable[Expose],
 ) -> tuple[list[AnyCapability], list[RawFeature]]:
-    """Map a device's exposes to typed capabilities and raw features."""
     builder = _Builder()
     for expose in exposes:
         builder.add(expose)
@@ -103,7 +99,6 @@ def build_capabilities(
 
 
 def shared_controls(members: Sequence[Sequence[Capability]]) -> list[AnyCapability]:
-    """Controls every group member supports, addressed with plain group keys."""
     if not members:
         return []
     shared: list[AnyCapability] = []
@@ -120,7 +115,6 @@ def shared_controls(members: Sequence[Sequence[Capability]]) -> list[AnyCapabili
 def find_default[C: Capability](
     capabilities: Iterable[Capability], kind: type[C]
 ) -> C | None:
-    """The endpoint-less instance of `kind`, or the only one there is."""
     found = [c for c in capabilities if isinstance(c, kind)]
     for capability in found:
         if capability.endpoint is None:
@@ -233,15 +227,14 @@ class _Builder:
                 access = _union_access(f for f in features if f.key in keys)
                 self.capabilities.append(control.model_copy(update={"access": access}))
         for endpoint, found in self.illuminance.items():
-            # Before Zigbee2MQTT 2.0 `illuminance` was a raw sensor value and
-            # `illuminance_lux` the lux reading; since 2.0 `illuminance` is lux.
-            lux = found.get("illuminance_lux") or found["illuminance"]
+            lux_before_z2m_2_0 = found.get("illuminance_lux")
+            lux = lux_before_z2m_2_0 or found["illuminance"]
             self.capabilities.append(_numeric(Illuminance, lux, endpoint))
-            if "illuminance_lux" in found and "illuminance" in found:
+            if lux_before_z2m_2_0 is not None and "illuminance" in found:
                 self.raw.append(_raw_feature(found["illuminance"]))
         for endpoint, found in self.power.items():
-            if "power" not in found and "energy" not in found:
-                # A battery sensor's `voltage` is not a power meter.
+            measures_power = "power" in found or "energy" in found
+            if not measures_power:
                 self.raw.extend(_raw_feature(e) for e in found.values())
                 continue
             self.capabilities.append(
@@ -258,7 +251,6 @@ class _Builder:
 
     def _add_control(self, expose: SpecificExpose) -> None:
         for feature in keyed(expose):
-            # Keep existing RawFeature subscriptions for individual properties.
             self.raw.append(_raw_feature(feature))
             if isinstance(feature, BinaryExpose | NumericExpose | EnumExpose):
                 group = (expose.type, feature.endpoint)

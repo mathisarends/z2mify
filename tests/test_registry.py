@@ -61,7 +61,11 @@ def test_models_devices_by_capability(registry: Registry) -> None:
     ]
     assert klima.temperature.unit == "°C"
     assert klima.battery.value_max == 100
-    # A battery sensor's millivolts are not a power meter.
+
+
+def test_battery_voltage_is_not_a_power_meter(registry: Registry) -> None:
+    klima = registry.device(KLIMA)
+
     assert [r.name for r in klima.raw_features] == ["voltage"]
     assert not klima.has(PowerMeter)
 

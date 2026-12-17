@@ -96,6 +96,9 @@ architecture:
       may_depend_on: [errors, protocol, model, decoder, client]
 
 style:
+  comments: forbid
+  docstrings: interfaces
+  module_docstrings: forbid
   private_modules: forbid
   reexports: all
   str_enum_values: explicit

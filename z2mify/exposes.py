@@ -1,19 +1,3 @@
-"""Zigbee2MQTT's expose schema, as published in `definition.exposes`.
-
-`Expose` is a discriminated union on `type`, so consumers can dispatch with
-`match`:
-
-```python
-match expose:
-    case NumericExpose(name="temperature", unit=unit): ...
-    case BinaryExpose(value_on=on, value_off=off): ...
-    case LightExpose(features=features): ...
-```
-
-Types Zigbee2MQTT adds later parse as `UnknownExpose` instead of failing.
-See https://www.zigbee2mqtt.io/guide/usage/exposes.html for the format.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
@@ -36,16 +20,12 @@ from z2mify.errors import CapabilityNotWritable
 
 
 class Access(IntFlag):
-    """The `access` bits of an expose."""
-
     PUBLISHED = 0b001
     SETTABLE = 0b010
     GETTABLE = 0b100
 
 
 class ExposeType(StrEnum):
-    """The `type` of an expose: generic value types, then specific devices."""
-
     NUMERIC = "numeric"
     BINARY = "binary"
     ENUM = "enum"
@@ -61,8 +41,6 @@ class ExposeType(StrEnum):
 
 
 class ExposedFeature(BaseModel):
-    """One feature a device exposes: what every expose type has in common."""
-
     model_config = ConfigDict(frozen=True, extra="ignore", populate_by_name=True)
 
     name: str | None = None
@@ -122,8 +100,6 @@ class TextExpose(ExposedFeature):
 
 
 class CompositeExpose(ExposedFeature):
-    """A structured value such as `color` (`color_xy`, `color_hs`)."""
-
     type: Literal[ExposeType.COMPOSITE] = ExposeType.COMPOSITE
     features: tuple[Expose, ...] = ()
 
@@ -144,15 +120,11 @@ class SwitchExpose(ExposedFeature):
 
 
 class SpecificExpose(ExposedFeature):
-    """A group of properties for a climate, lock, cover or fan endpoint."""
-
     type: Literal[ExposeType.CLIMATE, ExposeType.LOCK, ExposeType.COVER, ExposeType.FAN]
     features: tuple[Expose, ...] = ()
 
 
 class UnknownExpose(ExposedFeature):
-    """An expose type this version of z2mify does not know."""
-
     type: str
     features: tuple[Expose, ...] = ()
 
@@ -190,7 +162,6 @@ type Expose = Annotated[
     | Annotated[UnknownExpose, Tag(_UNKNOWN_TAG)],
     Discriminator(_expose_tag),
 ]
-"""Any expose, discriminated on its `type`."""
 
 for _model in (
     CompositeExpose,
@@ -207,27 +178,17 @@ _EXPOSES: TypeAdapter[list[Expose]] = TypeAdapter(list[Expose])
 
 
 def parse_exposes(raw: Iterable[Any]) -> list[Expose]:
-    """Validate raw `definition.exposes` entries into typed exposes."""
     return _EXPOSES.validate_python(list(raw))
 
 
 def salvage_exposes(
     raw: Iterable[object], *, on_malformed: Callable[[ValidationError], None]
 ) -> list[Expose]:
-    """Like `parse_exposes`, but leaves out malformed entries instead of raising.
-
-    A malformed feature inside a light or climate costs only that feature.
-    """
     salvaged = (_salvage(entry, on_malformed) for entry in raw)
     return [expose for expose in salvaged if expose is not None]
 
 
 def keyed(expose: Expose, *, endpoint: str | None = None) -> Iterator[Expose]:
-    """Yield the outermost exposes that own a payload key.
-
-    A composite with a key (`color` for `color_xy`) is one value, so its
-    nested features are not yielded separately.
-    """
     if expose.endpoint is None and endpoint is not None:
         expose = expose.model_copy(update={"endpoint": endpoint})
     if expose.key is not None:
@@ -241,17 +202,11 @@ def key_of(expose: ExposedFeature | None) -> str | None:
     return None if expose is None else expose.key
 
 
-def same_value(left: object, right: object) -> bool:
-    # JSON true and 1 compare equal in Python but are distinct Zigbee values.
+def same_json_value(left: object, right: object) -> bool:
     return left == right and isinstance(left, bool) == isinstance(right, bool)
 
 
 def validate_write(expose: Expose, value: JsonValue) -> None:
-    """Check `value` against the expose before it is published.
-
-    Raises `CapabilityNotWritable` for read-only exposes and `ValueError` for
-    values outside the expose's type, range or enum.
-    """
     if not expose.settable:
         raise CapabilityNotWritable(f"{expose.key!r} is not settable")
     match expose:
@@ -259,7 +214,7 @@ def validate_write(expose: Expose, value: JsonValue) -> None:
             _validate_numeric(expose, value)
         case BinaryExpose(value_on=on, value_off=off, value_toggle=toggle):
             allowed = [v for v in (on, off, toggle) if v is not None]
-            if not any(same_value(value, v) for v in allowed):
+            if not any(same_json_value(value, v) for v in allowed):
                 raise ValueError(f"{expose.key!r} accepts {allowed}, got {value!r}")
         case EnumExpose(values=values) if values and value not in values:
             raise ValueError(f"{expose.key!r} accepts {list(values)}, got {value!r}")
@@ -306,7 +261,6 @@ def _validate_numeric(expose: NumericExpose, value: JsonValue) -> None:
                 f"{expose.key!r} presets are {[p.name for p in expose.presets]}, "
                 f"got {value!r}"
             )
-        # Without declared presets, Zigbee2MQTT decides whether the name exists.
         return
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError(f"{expose.key!r} expects a number, got {value!r}")

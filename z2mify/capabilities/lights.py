@@ -9,26 +9,20 @@ from z2mify.capabilities.values import is_number, is_on
 from z2mify.live import Expectation, expect_value
 
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
-# Z2M reports brightness and mireds as the device rounds them.
-_ROUNDING_TOLERANCE = 2
+_DEVICE_ROUNDING_TOLERANCE = 2
 _XY_TOLERANCE = 0.0002
 
 
 class ColorMode(StrEnum):
-    """A colour space a light accepts, from its `color_xy` / `color_hs` expose."""
-
     XY = "xy"
     HS = "hs"
 
 
 # smelt: ignore-next[modeling/anonymous-tuple-record] -- Callers pass a plain pair.
 type ColorValue = str | tuple[float, float]
-"""`"#rrggbb"` or a CIE `(x, y)` pair."""
 
 
 class ValueRange(NamedTuple):
-    """Inclusive bounds; unpacks and compares like the pair `(low, high)`."""
-
     low: int
     high: int
 
@@ -37,25 +31,15 @@ class ValueRange(NamedTuple):
 
 
 class LightState(BaseModel):
-    """A light's state in friendly units."""
-
     model_config = ConfigDict(frozen=True)
 
     is_on: bool | None
     brightness: float | None
-    """0.0-1.0"""
     color_temp: int | None
-    """Kelvin"""
     color: dict[str, JsonValue] | None
 
 
 class Light(Capability):
-    """A light. Brightness is 0.0-1.0 and colour temperature is in Kelvin.
-
-    Ranges are kept in Zigbee2MQTT's units: `brightness_range` in device
-    steps (usually `(0, 254)`) and `color_temp_range` in mireds.
-    """
-
     type: Literal[CapabilityType.LIGHT] = CapabilityType.LIGHT
 
     state_key: str
@@ -124,11 +108,6 @@ class Light(Capability):
         transition: float | None = None,
         confirm: bool = False,
     ) -> None:
-        """Turn the light on.
-
-        `brightness` is 0.0-1.0, `color_temp` is Kelvin, `color` is `"#rrggbb"`
-        or a CIE `(x, y)` pair and `transition` is in seconds.
-        """
         state_key = self._require_writable(self.state_key, self.access)
         payload: dict[str, JsonValue] = {state_key: self.value_on}
         expect: dict[str, Expectation] = {state_key: expect_value(self.value_on)}
@@ -202,12 +181,12 @@ class Light(Capability):
 
 def _near(wanted: int) -> Expectation:
     return lambda actual: (
-        is_number(actual) and abs(actual - wanted) <= _ROUNDING_TOLERANCE
+        is_number(actual) and abs(actual - wanted) <= _DEVICE_ROUNDING_TOLERANCE
     )
 
 
 def _expect_color(color: ColorValue) -> Expectation:
-    x, y = _hex_to_xy(color) if isinstance(color, str) else color
+    x, y = _hex_to_wide_rgb_d65_xy(color) if isinstance(color, str) else color
 
     def matches(actual: object) -> bool:
         match actual:
@@ -231,13 +210,12 @@ class _Chromaticity(NamedTuple):
     y: float
 
 
-def _hex_to_xy(color: str) -> _Chromaticity:
+def _hex_to_wide_rgb_d65_xy(color: str) -> _Chromaticity:
     def linear(channel: int) -> float:
         value = channel / 255
         return ((value + 0.055) / 1.055) ** 2.4 if value > 0.04045 else value / 12.92
 
     red, green, blue = map(linear, bytes.fromhex(color[1:]))
-    # Match Zigbee2MQTT's Wide RGB D65 conversion for hex commands.
     x = 0.664511 * red + 0.154324 * green + 0.162028 * blue
     y = 0.283881 * red + 0.668433 * green + 0.047685 * blue
     z = 0.000088 * red + 0.072310 * green + 0.986039 * blue

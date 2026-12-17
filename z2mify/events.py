@@ -66,8 +66,6 @@ class EventType(StrEnum):
 
 
 class Event(BaseModel):
-    """What every event has: its `type` and when it happened."""
-
     model_config = ConfigDict(frozen=True)
 
     type: EventType
@@ -76,11 +74,9 @@ class Event(BaseModel):
 
 class _DeviceEvent(Event):
     device: Device
-    """The device now: it reads current state and sends commands."""
     device_state: DeviceState = Field(
         default_factory=lambda data: _state_of(data.get("device")), repr=False
     )
-    """The device's state right after the event, kept when it is queued."""
 
     @model_validator(mode="wrap")
     @classmethod
@@ -97,8 +93,7 @@ class _DeviceEvent(Event):
         return event
 
     @model_serializer(mode="wrap")
-    # An unannotated return preserves Pydantic's generated serialization schema.
-    def _serialize_state(self, serialize: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+    def _serialize_state(self, serialize: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]  # a return type would replace Pydantic's serialization schema
         return serialize(self.model_copy(update=self._snapshot_fields()))
 
     def _snapshot_fields(self) -> dict[str, Any]:
@@ -131,41 +126,24 @@ class _Valued[T](Protocol):
         """The capability's typed value."""
 
 
-# An alias, because inside an event class `type` names the discriminator field.
 type _Kind[C] = type[C]
 type _Sensor = BinarySensor | NumericSensor
 
 
 class StateReported(_DeviceEvent):
-    """One state message from a device, emitted before its `ValueChanged` events.
-
-    Zigbee2MQTT publishes the device's whole cached state by default
-    (`advanced.cache_state`), so `payload` usually repeats older values as
-    well; `changed` names the capabilities whose value this message changed.
-    """
-
     __match_args__ = ("device", "payload")
 
     type: Literal[EventType.STATE_REPORTED] = EventType.STATE_REPORTED
     payload: dict[str, JsonValue]
-    """The message as Zigbee2MQTT published it."""
     changed: tuple[str, ...] = ()
-    """Names of the capabilities whose value changed, e.g. `switch_l1`."""
     retained: bool = False
-    """From a retained message the broker replayed on (re)connect: possibly old."""
 
     def contains(self, kind: _Kind[_Sensor], endpoint: str | None = None) -> bool:
-        """Whether this sensor's key is present, even with an invalid value."""
         return self._reported_sensor(kind, endpoint) is not None
 
     def value_updated_at(
         self, kind: _Kind[_Sensor], endpoint: str | None = None
     ) -> datetime | None:
-        """Last report for the merged value at this event, even on partial updates.
-
-        Uses Zigbee2MQTT's last_seen when present, otherwise reception time.
-        A cached or retained report cannot establish measurement freshness.
-        """
         if not self.device.has(kind, endpoint):
             return None
         return self.device_state.updated_at.get(self.device.get(kind, endpoint).key)
@@ -185,11 +163,6 @@ class StateReported(_DeviceEvent):
     def reading(
         self, kind: _Kind[_Sensor], endpoint: str | None = None
     ) -> bool | int | float | None:
-        """The binary or numeric sensor reading in this payload, including repeats.
-
-        Returns `None` for missing or invalid readings. Use `contains` to tell
-        whether the key was present.
-        """
         sensor = self._reported_sensor(kind, endpoint)
         if sensor is None:
             return None
@@ -198,10 +171,6 @@ class StateReported(_DeviceEvent):
     def value[T](
         self, kind: _Kind[_Valued[T]], endpoint: str | None = None
     ) -> T | None:
-        """The typed value of the device's `kind` capability after this message.
-
-        `None` when the device has no such capability or no value for it yet.
-        """
         if not issubclass(kind, Capability):
             raise TypeError(f"Expected a capability class, got {kind!r}")
         capability_kind: type[Capability] = kind
@@ -228,8 +197,6 @@ class StateReported(_DeviceEvent):
 
 
 class Action(_DeviceEvent):
-    """One live button, remote or dial action, including consecutive repeats."""
-
     __match_args__ = ("device", "action")
 
     type: Literal[EventType.ACTION] = EventType.ACTION
@@ -237,7 +204,6 @@ class Action(_DeviceEvent):
     key: str = "action"
     endpoint: str | None = None
     payload: dict[str, JsonValue]
-    """Only this report's fields, including any action-specific parameters."""
 
 
 _READING_MODELS: dict[type[Capability], type[BaseModel]] = {
@@ -251,12 +217,6 @@ _READING_MODELS: dict[type[Capability], type[BaseModel]] = {
 
 
 class ValueChanged[T](_DeviceEvent):
-    """A capability value changed.
-
-    One message gives one `ValueChanged` per capability whose value it changed,
-    after the `StateReported` for the whole message.
-    """
-
     __match_args__ = ("device", "capability", "old", "new")
 
     type: Literal[EventType.VALUE_CHANGED] = EventType.VALUE_CHANGED
@@ -264,7 +224,6 @@ class ValueChanged[T](_DeviceEvent):
     old: T | None
     new: T | None
     retained: bool = False
-    """From a retained message the broker replayed on (re)connect: possibly old."""
 
     @field_validator("old", "new", mode="before")
     @classmethod
@@ -282,7 +241,6 @@ class AvailabilityChanged(_DeviceEvent):
     type: Literal[EventType.AVAILABILITY_CHANGED] = EventType.AVAILABILITY_CHANGED
     available: bool | None
     retained: bool = False
-    """From a retained message the broker replayed on (re)connect."""
 
 
 class DeviceAdded(_DeviceEvent):
@@ -305,21 +263,12 @@ class DeviceRenamed(_DeviceEvent):
 
 
 class DeviceUpdated(_DeviceEvent):
-    """What Zigbee2MQTT says about a known device changed, other than its name.
-
-    A device that joins is added before its interview finishes, so its
-    capabilities often arrive with this event. `device` carries them; a
-    `Device` from before the event keeps its old ones.
-    """
-
     __match_args__ = ("device",)
 
     type: Literal[EventType.DEVICE_UPDATED] = EventType.DEVICE_UPDATED
 
 
 class ConnectionLost(Event):
-    """The broker connection dropped; `reason` is the error that ended it."""
-
     __match_args__ = ("at", "reason")
 
     type: Literal[EventType.CONNECTION_LOST] = EventType.CONNECTION_LOST
@@ -333,26 +282,12 @@ class ConnectionRestored(Event):
 
 
 class Resynced(Event):
-    """The broker replayed every retained message after a reconnect.
-
-    Between `ConnectionRestored` and this event, devices, state, availability
-    and `bridge_online` may still show the state from before the outage.
-    """
-
     __match_args__ = ("at",)
 
     type: Literal[EventType.RESYNCED] = EventType.RESYNCED
 
 
 class BridgeStateChanged(Event):
-    """Zigbee2MQTT itself went online or offline, while the broker may stay up.
-
-    While it is offline no device reports arrive, but cached values and device
-    availability keep their last state. Zigbee2MQTT publishes device
-    availability again when it starts, not when it only reconnects to the
-    broker.
-    """
-
     __match_args__ = ("online",)
 
     type: Literal[EventType.BRIDGE_STATE_CHANGED] = EventType.BRIDGE_STATE_CHANGED
@@ -360,27 +295,18 @@ class BridgeStateChanged(Event):
 
 
 class MessageSkipped(Event):
-    """A message, or one entry in it, was malformed and left out.
-
-    The rest of a `bridge/devices` or `bridge/groups` message still counts;
-    each device, group or expose left out gives one event.
-    """
-
     __match_args__ = ("topic", "error")
 
     type: Literal[EventType.MESSAGE_SKIPPED] = EventType.MESSAGE_SKIPPED
     topic: str
     error: str
     retained: bool = False
-    """From a retained message, which the broker replays on every (re)connect."""
 
 
 type AnyEvent = Annotated[
     StateReported
     | Action
-    # The bare class, not ValueChanged[Any]: events are created unparametrised
-    # and pydantic treats ValueChanged[Any] as a distinct subclass.
-    | ValueChanged  # type: ignore[type-arg]
+    | ValueChanged  # type: ignore[type-arg]  # Pydantic treats ValueChanged[Any] as a distinct subclass
     | AvailabilityChanged
     | DeviceAdded
     | DeviceRemoved
@@ -393,17 +319,6 @@ type AnyEvent = Annotated[
     | MessageSkipped,
     Field(discriminator="type"),
 ]
-"""Any event, discriminated on its `type`.
-
-Streams yield `AnyEvent`, so `match` narrows each case for type checkers:
-
-```python
-match event:
-    case ValueChanged(device, Temperature(), old, new): ...
-    case AvailabilityChanged(device, available): ...
-    case ConnectionLost() | ConnectionRestored() | Resynced(): ...
-```
-"""
 
 
 def _state_of(device: object) -> DeviceState:
@@ -416,18 +331,11 @@ type Handler = Callable[[AnyEvent], Awaitable[None] | None]
 type Kind = type[Capability] | type[Event]
 type GroupLookup = Callable[[str], Group | None]
 
-# The events `feature=` can select: those about a single MQTT property.
-_PROPERTY_EVENTS = (StateReported, ValueChanged, Action)
+_SINGLE_PROPERTY_EVENTS = (StateReported, ValueChanged, Action)
 
 
 @dataclass(frozen=True)
 class EventFilter:
-    """Filters that all have to match (AND).
-
-    An event without the filtered attribute never matches: with a `device=`
-    filter, `ConnectionLost` is not delivered.
-    """
-
     capabilities: tuple[type[Capability], ...] = ()
     events: tuple[type[Event], ...] = ()
     device: str | Device | None = None
@@ -463,9 +371,9 @@ class EventFilter:
             if not capabilities and not events:
                 events.append(StateReported)
             if events and not any(
-                issubclass(kind, tuple(events)) for kind in _PROPERTY_EVENTS
+                issubclass(kind, tuple(events)) for kind in _SINGLE_PROPERTY_EVENTS
             ):
-                names = ", ".join(kind.__name__ for kind in _PROPERTY_EVENTS)
+                names = ", ".join(kind.__name__ for kind in _SINGLE_PROPERTY_EVENTS)
                 raise ValueError(f"feature= selects {names} events only")
         return cls(
             capabilities=tuple(capabilities),
@@ -527,12 +435,6 @@ def _concerns(event: AnyEvent, key: str) -> bool:
 
 
 class EventStream:
-    """An async iterator over events, with its own bounded queue.
-
-    On overflow the oldest events are dropped, so a slow consumer never blocks
-    the client. The stream ends when the client closes or `close()` is called.
-    """
-
     def __init__(self, event_filter: EventFilter, maxsize: int) -> None:
         self.filter = event_filter
         self._queue: deque[AnyEvent] = deque()
@@ -624,7 +526,6 @@ class EventBus:
         try:
             result = handler(event)
         except Exception:
-            # A failing consumer callback must not stop event delivery.
             logger.exception("Event handler %r failed", handler)
             return
         if inspect.isawaitable(result):
