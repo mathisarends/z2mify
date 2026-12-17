@@ -40,6 +40,7 @@ from .capabilities import (
     Switch,
     Tamper,
     Temperature,
+    ValueRange,
     VOCIndex,
     WaterLeak,
 )
@@ -192,6 +193,7 @@ __all__ = [
     "UnknownExpose",
     "VOCIndex",
     "ValueChanged",
+    "ValueRange",
     "WaterLeak",
     "Z2MError",
 ]

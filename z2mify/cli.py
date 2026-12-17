@@ -32,7 +32,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 async def render_devices(
-    # smelt: ignore[visibility/prefer-private-symbol] -- Caller-owned client sessions.
     z2m: Z2M,
     *,
     as_json: bool = False,
@@ -40,9 +39,8 @@ async def render_devices(
 ) -> str:
     devices = [d for d in z2m.devices if include_all or not d.is_coordinator]
     if as_json:
-        return json.dumps(
-            [d.model_dump(mode="json") for d in devices], indent=2, ensure_ascii=False
-        )
+        entries = [d.model_dump(mode="json") for d in devices]
+        return json.dumps(entries, indent=2, ensure_ascii=False)
     return "\n".join(_describe(device) for device in devices) or "No devices."
 
 

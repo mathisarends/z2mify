@@ -7,7 +7,7 @@ from pydantic import Field
 
 from z2mify.capabilities.capability import Capability, RawFeature
 from z2mify.capabilities.controls import Climate, ControlField, Cover, Fan, Lock
-from z2mify.capabilities.lights import ColorMode, Light
+from z2mify.capabilities.lights import ColorMode, Light, ValueRange
 from z2mify.capabilities.sensors import (
     CO2,
     PM10,
@@ -129,14 +129,18 @@ def find_default[C: Capability](
 
 
 def _shared_light(lights: Sequence[Light]) -> Light:
-    def common_range(ranges: list[tuple[int, int] | None]) -> tuple[int, int] | None:
+    def common_range(ranges: list[ValueRange | None]) -> ValueRange | None:
         if any(r is None for r in ranges):
             return None
         bounds = [r for r in ranges if r is not None]
-        return max(r[0] for r in bounds), min(r[1] for r in bounds)
+        low = max(r.low for r in bounds)
+        high = min(r.high for r in bounds)
+        return ValueRange(low, high)
 
-    brightness = common_range([light.brightness_range for light in lights])
-    color_temp = common_range([light.color_temp_range for light in lights])
+    brightness_ranges = [light.brightness_range for light in lights]
+    color_temp_ranges = [light.color_temp_range for light in lights]
+    brightness = common_range(brightness_ranges)
+    color_temp = common_range(color_temp_ranges)
     modes = set(lights[0].color_modes).intersection(
         *(light.color_modes for light in lights)
     )
@@ -306,7 +310,7 @@ class _Builder:
                 value_on=state.value_on,
                 value_off=state.value_off,
                 brightness_key=key_of(brightness),
-                brightness_range=_int_range(brightness, default=(0, 254)),
+                brightness_range=_int_range(brightness, default=ValueRange(0, 254)),
                 color_temp_key=key_of(color_temp),
                 color_temp_range=_int_range(color_temp, default=None),
                 color_key=colors[0][0].key if colors else None,
@@ -386,13 +390,13 @@ def _raw_feature(expose: Expose) -> RawFeature:
 
 
 def _int_range(
-    expose: NumericExpose | None, *, default: tuple[int, int] | None
-) -> tuple[int, int] | None:
+    expose: NumericExpose | None, *, default: ValueRange | None
+) -> ValueRange | None:
     match expose:
         case None:
             return None
         case NumericExpose(value_min=float(low), value_max=float(high)):
-            return round(low), round(high)
+            return ValueRange(round(low), round(high))
         case _:
             return default
 

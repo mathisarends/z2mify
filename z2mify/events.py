@@ -445,7 +445,7 @@ class EventFilter:
         group: str | Group | None = None,
         feature: str | None = None,
         event: type[Event] | tuple[type[Event], ...] | None = None,
-    ) -> "EventFilter":
+    ) -> Self:
         capabilities: list[type[Capability]] = []
         events: list[type[Event]] = []
         for kind in kinds:

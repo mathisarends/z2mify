@@ -171,11 +171,12 @@ typed the same way (`NumericExpose`, `BinaryExpose`, `LightExpose`, … on an
 `ExposeType` enum), with `UnknownExpose` for types z2mify does not know yet.
 
 Units, ranges and enum values come from the expose and stay on the capability,
-for example `lamp.light.brightness_range == (0, 254)`. Multi-endpoint devices
-get one capability per endpoint: `wall.switches["left"]`. Exposes without a
-typed capability are kept in `device.raw_features`, so nothing is lost. An
-expose that does not follow Zigbee2MQTT's schema is logged and left out; the
-rest of the device keeps working.
+for example `lamp.light.brightness_range == (0, 254)`, whose bounds are also
+available as `.low` and `.high`. Multi-endpoint devices get one capability per
+endpoint: `wall.switches["left"]`. Exposes without a typed capability are kept
+in `device.raw_features`, so nothing is lost. An expose that does not follow
+Zigbee2MQTT's schema is logged and left out; the rest of the device keeps
+working.
 
 ### Thermostats and HVAC
 

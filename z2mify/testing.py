@@ -19,7 +19,7 @@ import json
 import secrets
 from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Sequence
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, NamedTuple
 
 from z2mify.client import Z2M
 from z2mify.errors import ConnectionFailed
@@ -30,6 +30,15 @@ type Payload = dict[str, Any]
 
 _READ = int(Access.PUBLISHED)
 _READ_WRITE = int(Access.PUBLISHED | Access.SETTABLE | Access.GETTABLE)
+
+
+class RecordedCommand(NamedTuple):
+    """A command a client published; compares like `(name, command, payload)`."""
+
+    name: str
+    command: str
+    """`"set"` or `"get"`."""
+    payload: Payload
 
 
 class FakeZ2M(Transport):
@@ -53,18 +62,15 @@ class FakeZ2M(Transport):
         self._cache_state = cache_state
         self.online = True
         """When false, new connections fail with `ConnectionFailed`."""
-        self.commands: list[tuple[str, str, Payload]] = []
-        """Every `(name, "set" | "get", payload)` a client published."""
+        self.commands: list[RecordedCommand] = []
+        """Every `/set` and `/get` a client published, in order."""
         self._devices: list[Payload] = [dict(d) for d in devices]
         self._groups: list[Payload] = [dict(g) for g in groups]
         self._states: dict[str, Payload] = {}
         self._retained: dict[str, bytes] = {}
         self._sessions: set[_FakeSession] = set()
         self._publish_registry = publish_registry
-        if publish_registry:
-            self._publish_bridge_state(online=True)
-        self._publish_devices()
-        self._publish_groups()
+        self._publish_startup()
 
     def client(self, **options: Any) -> Z2M:
         """A `Z2M` connected to this fake, with short timeouts for tests."""
@@ -221,7 +227,7 @@ class FakeZ2M(Transport):
         if command not in ("set", "get") or not name:
             return
         body: Payload = json.loads(payload) if payload else {}
-        self.commands.append((name, command, body))
+        self.commands.append(RecordedCommand(name, command, body))
         if not self.respond_to_commands:
             return
         if command == "set":
@@ -270,6 +276,12 @@ class FakeZ2M(Transport):
             self._retained[topic] = payload
         else:
             self._retained.pop(topic, None)
+
+    def _publish_startup(self) -> None:
+        if self._publish_registry:
+            self._publish_bridge_state(online=True)
+        self._publish_devices()
+        self._publish_groups()
 
     def _publish_bridge_state(self, *, online: bool) -> None:
         payload = {"state": "online" if online else "offline"}
@@ -339,78 +351,10 @@ class _FakeSession(Session):
             raise ConnectionFailed("FakeZ2M session is closed")
 
 
-def numeric(
-    # smelt: ignore[visibility/prefer-private-symbol] -- Consumer test expose builder.
-    name: str,
-    *,
-    unit: str | None = None,
-    access: int = _READ,
-    value_min: float | None = None,
-    value_max: float | None = None,
-    endpoint: str | None = None,
-) -> Payload:
-    """A numeric expose, e.g. `numeric("temperature", unit="°C")`."""
-    expose: Payload = {
-        "type": "numeric",
-        "name": name,
-        "property": _key(name, endpoint),
-        "access": access,
-    }
-    for field, value in (
-        ("unit", unit),
-        ("value_min", value_min),
-        ("value_max", value_max),
-        ("endpoint", endpoint),
-    ):
-        if value is not None:
-            expose[field] = value
-    return expose
-
-
-def binary(
-    # smelt: ignore[visibility/prefer-private-symbol] -- Consumer test expose builder.
-    name: str,
-    *,
-    value_on: Any = True,
-    value_off: Any = False,
-    access: int = _READ,
-) -> Payload:
-    """A binary expose, e.g. `binary("occupancy")`."""
-    return {
-        "type": "binary",
-        "name": name,
-        "property": name,
-        "access": access,
-        "value_on": value_on,
-        "value_off": value_off,
-    }
-
-
-def switch(
-    # smelt: ignore[visibility/prefer-private-symbol] -- Consumer test expose builder.
-    *,
-    endpoint: str | None = None,
-) -> Payload:
-    """A switch expose with an ON/OFF `state`, optionally per endpoint."""
-    state = {
-        "type": "binary",
-        "name": "state",
-        "property": _key("state", endpoint),
-        "access": _READ_WRITE,
-        "value_on": "ON",
-        "value_off": "OFF",
-        "value_toggle": "TOGGLE",
-    }
-    if endpoint is not None:
-        state["endpoint"] = endpoint
-        return {"type": "switch", "endpoint": endpoint, "features": [state]}
-    return {"type": "switch", "features": [state]}
-
-
 def light(
-    # smelt: ignore[visibility/prefer-private-symbol] -- Consumer test expose builder.
     *,
     brightness: bool = True,
+    # smelt: ignore[modeling/anonymous-tuple-record] -- Callers pass a plain pair.
     color_temp: tuple[int, int] | None = (153, 500),
     color: bool = False,
 ) -> Payload:
@@ -455,6 +399,71 @@ def light(
             }
         )
     return {"type": "light", "features": features}
+
+
+def numeric(
+    name: str,
+    *,
+    unit: str | None = None,
+    access: int = _READ,
+    value_min: float | None = None,
+    value_max: float | None = None,
+    endpoint: str | None = None,
+) -> Payload:
+    """A numeric expose, e.g. `numeric("temperature", unit="°C")`."""
+    expose: Payload = {
+        "type": "numeric",
+        "name": name,
+        "property": _key(name, endpoint),
+        "access": access,
+    }
+    for field, value in (
+        ("unit", unit),
+        ("value_min", value_min),
+        ("value_max", value_max),
+        ("endpoint", endpoint),
+    ):
+        if value is not None:
+            expose[field] = value
+    return expose
+
+
+def binary(
+    name: str,
+    *,
+    value_on: Any = True,
+    value_off: Any = False,
+    access: int = _READ,
+) -> Payload:
+    """A binary expose, e.g. `binary("occupancy")`."""
+    return {
+        "type": "binary",
+        "name": name,
+        "property": name,
+        "access": access,
+        "value_on": value_on,
+        "value_off": value_off,
+    }
+
+
+def switch(
+    *,
+    endpoint: str | None = None,
+) -> Payload:
+    """A switch expose with an ON/OFF `state`, optionally per endpoint."""
+    state = {
+        "type": "binary",
+        "name": "state",
+        "property": _key("state", endpoint),
+        "access": _READ_WRITE,
+        "value_on": "ON",
+        "value_off": "OFF",
+        "value_toggle": "TOGGLE",
+    }
+    if endpoint is not None:
+        state["endpoint"] = endpoint
+        return {"type": "switch", "endpoint": endpoint, "features": [state]}
+    return {"type": "switch", "features": [state]}
 
 
 def _definition(

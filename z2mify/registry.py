@@ -13,8 +13,9 @@ from math import isfinite
 from sys import float_info
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import ValidationError
 
+from z2mify.bridge import BridgeDefinition, BridgeDevice, BridgeGroup
 from z2mify.capabilities import (
     AnyCapability,
     Capability,
@@ -24,7 +25,6 @@ from z2mify.capabilities import (
 from z2mify.device import (
     Device,
     DeviceCollection,
-    DeviceType,
     Group,
     GroupMember,
     normalize_ieee,
@@ -50,48 +50,6 @@ logger = logging.getLogger(__name__)
 # State for names the registry does not know yet, e.g. a retained state that
 # arrives before `bridge/devices`, or a device's new name before the rename.
 _MAX_PENDING = 1024
-
-
-class _Definition(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    model: str | None = None
-    vendor: str | None = None
-    description: str | None = None
-    exposes: list[object] = Field(default_factory=list)
-
-
-class _BridgeEndpoint(BaseModel):
-    name: str | None = None
-
-
-class _BridgeDevice(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    ieee_address: str
-    friendly_name: str
-    type: DeviceType = DeviceType.UNKNOWN
-    power_source: str | None = None
-    supported: bool = True
-    interview_completed: bool = True
-    disabled: bool = False
-    endpoints: dict[str, _BridgeEndpoint] = Field(default_factory=dict)
-    definition: _Definition | None = None
-
-
-class _BridgeGroupMember(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    ieee_address: str
-    endpoint: int | str | None = None
-
-
-class _BridgeGroup(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    id: int
-    friendly_name: str
-    members: list[_BridgeGroupMember] = Field(default_factory=list)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -132,7 +90,7 @@ class Registry:
         self._device_entries: dict[str, object] = {}
         self._device_live: dict[str, LiveEntity] = {}
         self._groups: dict[int, Group] = {}
-        self._group_entries: dict[int, _BridgeGroup] = {}
+        self._group_entries: dict[int, BridgeGroup] = {}
         self._group_live: dict[int, LiveEntity] = {}
         self._by_name: dict[str, Device | Group] = {}
         self._pending: deque[_PendingState | _PendingAvailability] = deque(
@@ -178,7 +136,8 @@ class Registry:
         return entity if isinstance(entity, Group) else None
 
     def rooms(self) -> list[str]:
-        return sorted({d.room for d in self._devices.values() if d.room is not None})
+        rooms = {d.room for d in self._devices.values() if d.room is not None}
+        return sorted(rooms)
 
     def is_known(self, name: str) -> bool:
         return name in self._by_name
@@ -214,10 +173,10 @@ class Registry:
 
     def apply_groups(self, payload: object) -> list[AnyEvent]:
         entries = _entries(payload)
-        groups: dict[int, _BridgeGroup] = {}
+        groups: dict[int, BridgeGroup] = {}
         for entry in entries:
             try:
-                parsed = _BridgeGroup.model_validate(entry)
+                parsed = BridgeGroup.model_validate(entry)
             except ValidationError as error:
                 logger.warning("Skipping malformed group entry: %s", error)
                 self._skipped.append(f"Malformed group entry: {_reason(error)}")
@@ -332,7 +291,7 @@ class Registry:
 
     def _read_device(self, entry: object) -> Device | None:
         try:
-            parsed = _BridgeDevice.model_validate(entry)
+            parsed = BridgeDevice.model_validate(entry)
         except ValidationError as error:
             logger.warning("Skipping malformed device entry: %s", error)
             self._skipped.append(f"Malformed device entry: {_reason(error)}")
@@ -347,14 +306,14 @@ class Registry:
             return known
         return self._build_device(parsed, ieee)
 
-    def _build_device(self, parsed: _BridgeDevice, ieee: str) -> Device:
+    def _build_device(self, parsed: BridgeDevice, ieee: str) -> Device:
         live = self._device_live.get(ieee)
         if live is None:
             live = self._device_live[ieee] = LiveEntity(
                 parsed.friendly_name, self._commander
             )
         live.name = parsed.friendly_name
-        definition = parsed.definition or _Definition()
+        definition = parsed.definition or BridgeDefinition()
 
         def skip(error: ValidationError) -> None:
             name = parsed.friendly_name
@@ -421,9 +380,9 @@ class Registry:
             group._live = live
             groups[group_id] = group
         self._groups = groups
-        by_name: dict[str, Device | Group] = {g.name: g for g in groups.values()}
-        by_name.update({d.name: d for d in self._devices.values()})
-        self._by_name = by_name
+        groups_by_name = {g.name: g for g in groups.values()}
+        devices_by_name = {d.name: d for d in self._devices.values()}
+        self._by_name = {**groups_by_name, **devices_by_name}
 
 
 def _entries(payload: object) -> list[object]:

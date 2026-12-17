@@ -1,16 +1,15 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.25.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.26.0/smelt.schema.json
 # z2mify's architecture and style guide as checks.
 # Rule details: `uv run smelt explain <rule>`. Rules for a file: `uv run smelt context <path> --guide`.
 # Run: uv run smelt check --fail-on warning
-version: 3
+version: 4
 
 project:
   source_roots: [.]
   root_packages: [z2mify]
   test_roots: [tests]
   exclude:
-    - path: examples/**
-      reason: Examples are consumer applications outside the library architecture.
+    examples/**: Examples are consumer applications outside the library architecture.
 
 architecture:
   import_graph:
@@ -25,6 +24,13 @@ architecture:
       only: [z2mify.client, z2mify.testing]
       reason: The client manages broker I/O and the fake implements the same transport contract.
   packages:
+    library:
+      match: z2mify
+      public_symbols:
+        - names: [testing.numeric, testing.binary, testing.switch, testing.light]
+          reason: Consumers build the devices of their tests with these exposes.
+        - names: [cli.render_devices]
+          reason: Callers render the listing for a client session they own.
     capabilities:
       match: z2mify.capabilities
       public: ['.']
@@ -32,6 +38,7 @@ architecture:
         # The debug command reads capabilities for display. The registry builds them.
         '.':
           z2mify.cli: [Capability, NumericSensor]
+  default_third_party: deny
   # Dependencies point downwards:
   # errors <- protocol <- model <- registry <- decoder <- client.
   # The transport sits beside them and only the client and the test broker use it.
@@ -39,13 +46,13 @@ architecture:
     # Exceptions every other layer raises.
     errors:
       modules: [z2mify.errors]
-      third_party: {default: deny}
+      may_depend_on: []
     # Zigbee2MQTT's own vocabulary: exposes as published and the live state and
     # command seam that models delegate to.
     protocol:
       modules: [z2mify.exposes, z2mify.live]
       may_depend_on: [errors]
-      third_party: {default: deny, allow: [pydantic]}
+      third_party: {allow: [pydantic]}
     # Typed, vendor-neutral models built from exposes.
     model:
       modules:
@@ -55,41 +62,38 @@ architecture:
         - z2mify.features
         - z2mify.rooms
       may_depend_on: [errors, protocol]
-      third_party: {default: deny, allow: [pydantic]}
+      third_party: {allow: [pydantic]}
     # Decodes bridge payloads into models and events, without a broker.
     registry:
-      modules: [z2mify.registry]
+      modules: [z2mify.bridge, z2mify.registry]
       may_depend_on: [errors, protocol, model]
-      third_party: {default: deny, allow: [pydantic]}
+      third_party: {allow: [pydantic]}
     # Routes Zigbee2MQTT topics to the registry: the I/O-free core of the client.
     decoder:
       modules: [z2mify.decoder]
       may_depend_on: [errors, protocol, model, registry]
-      third_party: {default: deny}
     # The only module that knows aiomqtt.
     transport:
       modules: [z2mify.transport]
       may_depend_on: [errors]
-      third_party: {default: deny, allow: [aiomqtt]}
+      third_party: {allow: [aiomqtt]}
     # Connects a transport to the decoder.
     client:
       modules: [z2mify.client]
       may_depend_on: [errors, protocol, model, decoder, transport]
-      third_party: {default: deny, allow: [pydantic]}
+      third_party: {allow: [pydantic]}
     # In-memory broker for consumer tests; it replaces the transport, not the client.
     testing:
       modules: [z2mify.testing]
       may_depend_on: [errors, protocol, transport, client]
-      third_party: {default: deny}
     cli:
       modules: [z2mify.cli, z2mify.__main__]
       may_depend_on: [errors, model, client]
-      third_party: {default: deny, allow: [pydantic]}
+      third_party: {allow: [pydantic]}
     # The public facade re-exports models, the decoder and the client, never the internals.
     api:
       modules: [z2mify]
       may_depend_on: [errors, protocol, model, decoder, client]
-      third_party: {default: deny}
 
 style:
   private_modules: forbid
@@ -117,6 +121,7 @@ rules:
   # Layout
   layout/module-name-convention: error
   layout/definition-order: warning
+  layout/callee-before-caller: warning
   layout/misplaced-private-constant: warning
   layout/misplaced-module-logger: warning
   layout/misplaced-static-helper: warning
@@ -128,11 +133,18 @@ rules:
   api/reexport-convention: warning
   api/deep-reexport: warning
   api/foreign-reexport: warning
+  api/prefer-facade-import: warning
+  api/reexport-only-module: warning
   # Visibility
   visibility/prefer-private-symbol: warning
   visibility/foreign-private-access: warning
+  visibility/redundant-private-delegate: warning
   # Modeling
+  modeling/anonymous-dict-return: warning
+  modeling/anonymous-tuple-record: warning
+  modeling/dataclass-field-mutation: warning
   modeling/forbidden-class-affix: error
+  modeling/parallel-record-fields: warning
   modeling/prefer-error-name: warning
   modeling/str-enum-value-convention: warning
   modeling/redundant-str-enum-value: warning
@@ -146,19 +158,31 @@ rules:
   typing/duplicate-literal-type: warning
   typing/literal-duplicates-enum: warning
   typing/prefer-inline-type-parameters: warning
+  typing/prefer-unquoted-annotations: warning
   # Complexity
-  complexity/excess-positional-parameters: {severity: warning, max: 3}
   complexity/duplicate-function: warning
+  complexity/duplicate-parameter-group: warning
+  # Flattening one nested loop reads fine as a comprehension.
+  complexity/excess-comprehension-steps: {severity: warning, max: 2}
+  complexity/excess-module-imports: warning
+  complexity/excess-positional-parameters: {severity: warning, max: 3}
+  # Split a module when its private helpers serve more than one concern.
+  complexity/excess-private-definitions: warning
   complexity/forbidden-nested-conditional: warning
+  complexity/inline-call-argument: warning
+  complexity/inline-constructor-receiver: warning
+  complexity/unused-definition: warning
   # Idioms
   idioms/bundled-instance-assignment: warning
   idioms/conditional-dict-unpacking: warning
   idioms/fallback-on-falsy-value: warning
-  idioms/missing-broad-except-reason: warning
   idioms/duplicate-narrowing-assert: warning
+  idioms/loop-invariant-collection: warning
   idioms/redundant-getattr: warning
   idioms/redundant-name-alias: warning
   idioms/prefer-match-type-dispatch: warning
+  # Agent instructions
+  docs/excess-instruction-words: {max: 500}
   # Suppressions
   meta/missing-tool-suppression-reason: warning
   # Tests
@@ -167,6 +191,9 @@ rules:
   tests/excess-patches: {severity: warning, max: 3}
   tests/missing-outcome-check: warning
   tests/vacuous-assertion: warning
+  tests/echoed-expectation: warning
+  tests/stubbed-subject: warning
+  tests/missing-mock-spec: warning
   tests/unbounded-wait: warning
   tests/missing-await-assertion: warning
   tests/nondeterministic-data: warning
@@ -175,11 +202,7 @@ rules:
   tests/duplicate-test-double: warning
   tests/parameter-dependent-branch: warning
   tests/independent-case-loop: warning
+  tests/inline-cleanup: {repeated_cleanup: {}}
   # Design reviews
-  complexity/inline-call-argument: hint
   complexity/excess-constructor-decisions: {severity: hint, max: 2}
   complexity/excess-constructor-parameters: hint
-  modeling/anonymous-dict-return: hint
-  modeling/anonymous-tuple-record: hint
-  layout/callee-before-caller: hint
-  tests/inline-cleanup: {repeated_cleanup: {}}

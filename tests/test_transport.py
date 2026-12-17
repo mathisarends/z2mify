@@ -18,6 +18,15 @@ def test_parses_tls_and_credentials() -> None:
     )
 
 
+def test_given_credentials_override_those_of_the_url() -> None:
+    address = BrokerAddress.parse("mqtts://user:old@broker")
+
+    assert address.with_credentials(username=None, password="new") == BrokerAddress(
+        host="broker", port=8883, tls=True, username="user", password="new"
+    )
+    assert address.with_credentials(username=None, password=None) == address
+
+
 @pytest.mark.parametrize("url", ["http://broker", "mqtt://", "mqtt://:1883"])
 def test_rejects_unusable_urls(url: str) -> None:
     with pytest.raises(ValueError):

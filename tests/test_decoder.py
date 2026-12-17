@@ -317,7 +317,7 @@ def test_reports_what_is_left_out_of_the_registry() -> None:
         (
             "zigbee2mqtt/bridge/groups",
             "Malformed group entry: Input should be a valid dictionary or "
-            "instance of _BridgeGroup",
+            "instance of BridgeGroup",
         ),
     ]
     assert [type(e) for e in events if not isinstance(e, MessageSkipped)] == [

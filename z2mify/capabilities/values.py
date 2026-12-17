@@ -17,9 +17,9 @@ def is_on(raw: object, value_on: JsonValue, value_off: JsonValue) -> bool | None
     return None
 
 
-def is_number(raw: object) -> TypeGuard[int | float]:
-    return isinstance(raw, int | float) and not isinstance(raw, bool)
-
-
 def as_float(raw: object) -> float | None:
     return float(raw) if is_number(raw) else None
+
+
+def is_number(raw: object) -> TypeGuard[int | float]:
+    return isinstance(raw, int | float) and not isinstance(raw, bool)

@@ -9,7 +9,8 @@ import ssl
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Self
 from urllib.parse import unquote, urlsplit
 
 import aiomqtt
@@ -60,7 +61,7 @@ class BrokerAddress:
     password: str | None = field(default=None, repr=False)
 
     @classmethod
-    def parse(cls, url: str) -> "BrokerAddress":
+    def parse(cls, url: str) -> Self:
         """Parse `mqtt://user:pass@host:port` or `mqtts://...` (TLS).
 
         Raises `ValueError` for other URLs, without quoting their credentials.
@@ -88,6 +89,14 @@ class BrokerAddress:
             tls=scheme in _TLS_SCHEMES,
             username=unquote(parts.username) if parts.username else None,
             password=unquote(parts.password) if parts.password else None,
+        )
+
+    def with_credentials(self, *, username: str | None, password: str | None) -> Self:
+        """Replace the credentials; `None` keeps the one from the URL."""
+        return replace(
+            self,
+            username=username if username is not None else self.username,
+            password=password if password is not None else self.password,
         )
 
 

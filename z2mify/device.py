@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from collections.abc import (
     Callable,
     Iterable,
@@ -59,6 +61,11 @@ from z2mify.features import Feature
 from z2mify.live import LiveEntity, expect_reported
 
 
+def identifies(identifier: str, device: Device) -> bool:
+    """Whether `identifier` is the device's friendly name or IEEE address."""
+    return identifier == device.name or normalize_ieee(identifier) == device.ieee
+
+
 def normalize_ieee(address: str) -> str:
     """Zigbee2MQTT writes IEEE addresses in lower case; labels and apps do not."""
     return address.lower()
@@ -78,7 +85,7 @@ class DeviceType(StrEnum):
     UNKNOWN = "Unknown"
 
     @classmethod
-    def _missing_(cls, value: object) -> "DeviceType | None":
+    def _missing_(cls, value: object) -> DeviceType | None:
         # A role a later Zigbee2MQTT adds must not make the device unparsable.
         return cls.UNKNOWN if isinstance(value, str) else None
 
@@ -248,7 +255,8 @@ class Device(_Controllable):
         expose = self._exposes.get(key)
         if expose is None:
             raise CapabilityNotSupported(f"{self.name!r} has no property {key!r}")
-        return Feature(expose=expose).bound(self._live)
+        feature = Feature(expose=expose)
+        return feature.bound(self._live)
 
     @property
     def is_coordinator(self) -> bool:
@@ -401,7 +409,8 @@ class Device(_Controllable):
         Many battery-powered devices sleep and ignore the request; their state
         only updates on their next report.
         """
-        await self._live.request([k for k, e in self._exposes.items() if e.gettable])
+        gettable = [key for key, e in self._exposes.items() if e.gettable]
+        await self._live.request(gettable)
 
     @cached_property
     def _exposes(self) -> dict[str, Expose]:
@@ -410,11 +419,6 @@ class Device(_Controllable):
     def _all_capabilities(self) -> Iterable[Capability]:
         yield from self.capabilities
         yield from self.raw_features
-
-
-def identifies(identifier: str, device: Device) -> bool:
-    """Whether `identifier` is the device's friendly name or IEEE address."""
-    return identifier == device.name or normalize_ieee(identifier) == device.ieee
 
 
 class GroupMember(BaseModel):
@@ -444,8 +448,8 @@ class DeviceCollection(Sequence[Device]):
     @overload
     def __getitem__(self, index: int) -> Device: ...
     @overload
-    def __getitem__(self, index: slice) -> "DeviceCollection": ...
-    def __getitem__(self, index: int | slice) -> "Device | DeviceCollection":
+    def __getitem__(self, index: slice) -> DeviceCollection: ...
+    def __getitem__(self, index: int | slice) -> Device | DeviceCollection:
         if isinstance(index, slice):
             return DeviceCollection(self._devices[index])
         return self._devices[index]
@@ -470,7 +474,7 @@ class DeviceCollection(Sequence[Device]):
 
     def with_capability(
         self, kind: type[Capability], *, include_unusable: bool = False
-    ) -> "DeviceCollection":
+    ) -> DeviceCollection:
         """Devices exposing `kind`.
 
         The coordinator and unsupported, disabled or not fully interviewed
@@ -485,16 +489,16 @@ class DeviceCollection(Sequence[Device]):
 
     def with_feature(
         self, key: str, *, include_unusable: bool = False
-    ) -> "DeviceCollection":
+    ) -> DeviceCollection:
         return self.filter(
             lambda d: (include_unusable or d.usable) and d.has_feature(key)
         )
 
-    def in_room(self, room: str) -> "DeviceCollection":
+    def in_room(self, room: str) -> DeviceCollection:
         return self.filter(lambda d: d.room == room)
 
-    def in_group(self, group: Group) -> "DeviceCollection":
+    def in_group(self, group: Group) -> DeviceCollection:
         return self.filter(lambda d: d.ieee in group.member_ieees)
 
-    def filter(self, predicate: Callable[[Device], bool]) -> "DeviceCollection":
+    def filter(self, predicate: Callable[[Device], bool]) -> DeviceCollection:
         return DeviceCollection(d for d in self._devices if predicate(d))

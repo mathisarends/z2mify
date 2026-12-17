@@ -14,6 +14,8 @@ Types Zigbee2MQTT adds later parse as `UnknownExpose` instead of failing.
 See https://www.zigbee2mqtt.io/guide/usage/exposes.html for the format.
 """
 
+from __future__ import annotations
+
 from collections.abc import Callable, Iterable, Iterator
 from enum import IntFlag, StrEnum
 from math import isclose, isfinite
@@ -123,36 +125,36 @@ class CompositeExpose(ExposedFeature):
     """A structured value such as `color` (`color_xy`, `color_hs`)."""
 
     type: Literal[ExposeType.COMPOSITE] = ExposeType.COMPOSITE
-    features: tuple["Expose", ...] = ()
+    features: tuple[Expose, ...] = ()
 
 
 class ListExpose(ExposedFeature):
     type: Literal[ExposeType.LIST] = ExposeType.LIST
-    item_type: "Expose | None" = None
+    item_type: Expose | None = None
 
 
 class LightExpose(ExposedFeature):
     type: Literal[ExposeType.LIGHT] = ExposeType.LIGHT
-    features: tuple["Expose", ...] = ()
+    features: tuple[Expose, ...] = ()
 
 
 class SwitchExpose(ExposedFeature):
     type: Literal[ExposeType.SWITCH] = ExposeType.SWITCH
-    features: tuple["Expose", ...] = ()
+    features: tuple[Expose, ...] = ()
 
 
 class SpecificExpose(ExposedFeature):
     """A group of properties for a climate, lock, cover or fan endpoint."""
 
     type: Literal[ExposeType.CLIMATE, ExposeType.LOCK, ExposeType.COVER, ExposeType.FAN]
-    features: tuple["Expose", ...] = ()
+    features: tuple[Expose, ...] = ()
 
 
 class UnknownExpose(ExposedFeature):
     """An expose type this version of z2mify does not know."""
 
     type: str
-    features: tuple["Expose", ...] = ()
+    features: tuple[Expose, ...] = ()
 
 
 _SPECIFIC_TAG = "specific"
@@ -220,38 +222,6 @@ def salvage_exposes(
     return [expose for expose in salvaged if expose is not None]
 
 
-def _salvage(
-    entry: object, on_malformed: Callable[[ValidationError], None]
-) -> Expose | None:
-    try:
-        return _EXPOSE.validate_python(entry)
-    except ValidationError as error:
-        reason = error
-    match entry:
-        case {"features": list(features), **fields}:
-            valid = salvage_exposes(features, on_malformed=on_malformed)
-            try:
-                return _EXPOSE.validate_python({**fields, "features": valid})
-            except ValidationError as error:
-                reason = error
-    on_malformed(reason)
-    return None
-
-
-def _features_of(expose: Expose) -> tuple[Expose, ...]:
-    match expose:
-        case (
-            CompositeExpose(features=features)
-            | LightExpose(features=features)
-            | SwitchExpose(features=features)
-            | SpecificExpose(features=features)
-            | UnknownExpose(features=features)
-        ):
-            return features
-        case _:
-            return ()
-
-
 def keyed(expose: Expose, *, endpoint: str | None = None) -> Iterator[Expose]:
     """Yield the outermost exposes that own a payload key.
 
@@ -295,6 +265,38 @@ def validate_write(expose: Expose, value: JsonValue) -> None:
             raise ValueError(f"{expose.key!r} accepts {list(values)}, got {value!r}")
         case TextExpose() if not isinstance(value, str):
             raise ValueError(f"{expose.key!r} expects text, got {value!r}")
+
+
+def _salvage(
+    entry: object, on_malformed: Callable[[ValidationError], None]
+) -> Expose | None:
+    try:
+        return _EXPOSE.validate_python(entry)
+    except ValidationError as error:
+        reason = error
+    match entry:
+        case {"features": list(features), **fields}:
+            valid = salvage_exposes(features, on_malformed=on_malformed)
+            try:
+                return _EXPOSE.validate_python({**fields, "features": valid})
+            except ValidationError as error:
+                reason = error
+    on_malformed(reason)
+    return None
+
+
+def _features_of(expose: Expose) -> tuple[Expose, ...]:
+    match expose:
+        case (
+            CompositeExpose(features=features)
+            | LightExpose(features=features)
+            | SwitchExpose(features=features)
+            | SpecificExpose(features=features)
+            | UnknownExpose(features=features)
+        ):
+            return features
+        case _:
+            return ()
 
 
 def _validate_numeric(expose: NumericExpose, value: JsonValue) -> None:

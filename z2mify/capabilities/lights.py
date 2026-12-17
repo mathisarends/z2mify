@@ -1,6 +1,6 @@
 import re
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, JsonValue, computed_field
 
@@ -19,6 +19,21 @@ class ColorMode(StrEnum):
 
     XY = "xy"
     HS = "hs"
+
+
+# smelt: ignore-next[modeling/anonymous-tuple-record] -- Callers pass a plain pair.
+type ColorValue = str | tuple[float, float]
+"""`"#rrggbb"` or a CIE `(x, y)` pair."""
+
+
+class ValueRange(NamedTuple):
+    """Inclusive bounds; unpacks and compares like the pair `(low, high)`."""
+
+    low: int
+    high: int
+
+    def __str__(self) -> str:
+        return f"({self.low}, {self.high})"
 
 
 class LightState(BaseModel):
@@ -47,9 +62,9 @@ class Light(Capability):
     value_on: JsonValue = "ON"
     value_off: JsonValue = "OFF"
     brightness_key: str | None = None
-    brightness_range: tuple[int, int] | None = None
+    brightness_range: ValueRange | None = None
     color_temp_key: str | None = None
-    color_temp_range: tuple[int, int] | None = None
+    color_temp_range: ValueRange | None = None
     color_key: str | None = None
     color_modes: tuple[ColorMode, ...] = ()
 
@@ -92,18 +107,20 @@ class Light(Capability):
         return round(1_000_000 / raw) if is_number(raw) and raw > 0 else None
 
     @property
-    def kelvin_range(self) -> tuple[int, int] | None:
+    def kelvin_range(self) -> ValueRange | None:
         if self.color_temp_range is None:
             return None
         low, high = self.color_temp_range
-        return round(1_000_000 / high), round(1_000_000 / max(low, 1))
+        return ValueRange(
+            low=round(1_000_000 / high), high=round(1_000_000 / max(low, 1))
+        )
 
     async def turn_on(
         self,
         *,
         brightness: float | None = None,
         color_temp: int | None = None,
-        color: str | tuple[float, float] | None = None,
+        color: ColorValue | None = None,
         transition: float | None = None,
         confirm: bool = False,
     ) -> None:
@@ -170,7 +187,7 @@ class Light(Capability):
                 )
         return self.color_temp_key, mired
 
-    def _color_payload(self, color: str | tuple[float, float]) -> tuple[str, JsonValue]:
+    def _color_payload(self, color: ColorValue) -> tuple[str, JsonValue]:
         if self.color_key is None:
             raise ValueError(f"{self.name} has no adjustable colour")
         if isinstance(color, str):
@@ -189,7 +206,7 @@ def _near(wanted: int) -> Expectation:
     )
 
 
-def _expect_color(color: str | tuple[float, float]) -> Expectation:
+def _expect_color(color: ColorValue) -> Expectation:
     x, y = _hex_to_xy(color) if isinstance(color, str) else color
 
     def matches(actual: object) -> bool:
@@ -209,7 +226,12 @@ def _expect_color(color: str | tuple[float, float]) -> Expectation:
     return matches
 
 
-def _hex_to_xy(color: str) -> tuple[float, float]:
+class _Chromaticity(NamedTuple):
+    x: float
+    y: float
+
+
+def _hex_to_xy(color: str) -> _Chromaticity:
     def linear(channel: int) -> float:
         value = channel / 255
         return ((value + 0.055) / 1.055) ** 2.4 if value > 0.04045 else value / 12.92
@@ -220,7 +242,7 @@ def _hex_to_xy(color: str) -> tuple[float, float]:
     y = 0.283881 * red + 0.668433 * green + 0.047685 * blue
     z = 0.000088 * red + 0.072310 * green + 0.986039 * blue
     total = x + y + z
-    return (x / total, y / total) if total else (0.0, 0.0)
+    return _Chromaticity(x / total, y / total) if total else _Chromaticity(0.0, 0.0)
 
 
 def _add_transition(payload: dict[str, JsonValue], transition: float | None) -> None:

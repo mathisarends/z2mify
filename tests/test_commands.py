@@ -93,7 +93,7 @@ async def test_lights_take_friendly_units(fake: FakeZ2M) -> None:
         assert lamp.brightness == pytest.approx(0.6, abs=0.01)
         assert lamp.color_temp == 2703
 
-    assert [payload for _, _, payload in fake.commands] == [
+    assert [command.payload for command in fake.commands] == [
         {"state": "ON", "brightness": 152, "color_temp": 370, "transition": 2},
         {"state": "ON", "color": {"hex": "#ff8800"}},
         {"state": "ON", "color": {"x": 0.3, "y": 0.4}},
@@ -132,7 +132,7 @@ async def test_light_confirmation_requires_the_matching_color(
     ("options", "message"),
     [
         ({"brightness": 1.5}, "brightness"),
-        ({"color_temp": 1500}, "color_temp"),
+        ({"color_temp": 1500}, r"within \(2000, 6667\) K"),
         ({"color_temp": 0}, "color_temp"),
         ({"color": "orange"}, "color"),
         ({"color": (1.5, 0.2)}, "CIE"),
@@ -265,7 +265,7 @@ async def test_raw_set_confirms_without_unreported_options(fake: FakeZ2M) -> Non
             await fake.report(name, {"state": "ON"})
             async with asyncio.timeout(1):
                 await confirmation
-    assert [payload for *_, payload in fake.commands] == [command, command]
+    assert [sent.payload for sent in fake.commands] == [command, command]
 
 
 async def test_raw_set_confirms_unadvertised_keys_on_their_own(fake: FakeZ2M) -> None:
@@ -299,7 +299,7 @@ async def test_raw_set_validates_known_keys(fake: FakeZ2M) -> None:
         await z2m.device(WALL).set({"state_left": "TOGGLE"}, confirm=True)
 
         assert presence.state.raw["fading_time"] == 30
-    assert [payload for *_, payload in fake.commands] == [
+    assert [command.payload for command in fake.commands] == [
         {"fading_time": 30, "unknown_key": "passes"},
         {"state_left": "TOGGLE"},
     ]

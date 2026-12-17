@@ -38,9 +38,9 @@ uv run smelt context z2mify/<module>.py --guide
 ```
 
 Dependencies point downwards: `errors`, then `exposes` and `live`, then the
-models (`capabilities`, `device`, `events`, `rooms`), then `registry` and
-`client`. Only `transport` imports aiomqtt. Change `smelt.yml` deliberately
-when the architecture changes, not to silence a finding.
+models (`capabilities`, `device`, `events`, `rooms`), then `bridge` and
+`registry`, `decoder` and `client`. Only `transport` imports aiomqtt. Change
+`smelt.yml` deliberately when the architecture changes, not to silence a finding.
 
 Unit tests run offline. They use recorded, anonymised `bridge/devices` payloads
 in `tests/fixtures/` and the in-memory `z2mify.testing.FakeZ2M` broker.

@@ -81,15 +81,9 @@ class Z2M(Commander):
         self._sync_timeout = sync_timeout
         self._backoff = reconnect_backoff
         if transport is None:
-            address = BrokerAddress.parse(url)
-            if username is not None or password is not None:
-                address = BrokerAddress(
-                    host=address.host,
-                    port=address.port,
-                    tls=address.tls,
-                    username=username if username is not None else address.username,
-                    password=password if password is not None else address.password,
-                )
+            address = BrokerAddress.parse(url).with_credentials(
+                username=username, password=password
+            )
             transport = MqttTransport(address, client_id=self.client_id)
         self._transport = transport
         self._clock = clock if clock is not None else _now

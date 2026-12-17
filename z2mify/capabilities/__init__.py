@@ -24,6 +24,7 @@ from .lights import (
     ColorMode,
     Light,
     LightState,
+    ValueRange,
 )
 from .mapping import (
     AnyCapability,
@@ -103,6 +104,7 @@ __all__ = [
     "Tamper",
     "Temperature",
     "VOCIndex",
+    "ValueRange",
     "WaterLeak",
     "build_capabilities",
     "find_default",
