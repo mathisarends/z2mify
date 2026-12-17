@@ -123,88 +123,88 @@ rules:
   architecture/unclassified-module: error
   # Layout
   layout/module-name-convention: error
-  layout/definition-order: warning
-  layout/callee-before-caller: warning
-  layout/misplaced-private-constant: warning
-  layout/misplaced-module-logger: warning
-  layout/misplaced-static-helper: warning
-  layout/redundant-module-name: warning
-  layout/redundant-comment: warning
-  layout/missing-interface-docstring: warning
+  layout/definition-order: error
+  layout/callee-before-caller: error
+  layout/misplaced-private-constant: error
+  layout/misplaced-module-logger: error
+  layout/misplaced-static-helper: error
+  layout/redundant-module-name: error
+  layout/redundant-comment: error
+  layout/missing-interface-docstring: error
   # API
   api/misplaced-dunder-all: error
-  api/reexport-convention: warning
-  api/deep-reexport: warning
-  api/foreign-reexport: warning
-  api/prefer-facade-import: warning
-  api/reexport-only-module: warning
+  api/reexport-convention: error
+  api/deep-reexport: error
+  api/foreign-reexport: error
+  api/prefer-facade-import: error
+  api/reexport-only-module: error
   # Visibility
-  visibility/prefer-private-symbol: warning
-  visibility/foreign-private-access: warning
-  visibility/redundant-private-delegate: warning
+  visibility/prefer-private-symbol: error
+  visibility/foreign-private-access: error
+  visibility/redundant-private-delegate: error
   # Modeling
-  modeling/anonymous-dict-return: warning
-  modeling/anonymous-tuple-record: warning
-  modeling/dataclass-field-mutation: warning
+  modeling/anonymous-dict-return: error
+  modeling/anonymous-tuple-record: error
+  modeling/dataclass-field-mutation: error
   modeling/forbidden-class-affix: error
-  modeling/parallel-record-fields: warning
-  modeling/prefer-error-name: warning
-  modeling/str-enum-value-convention: warning
-  modeling/redundant-str-enum-value: warning
-  modeling/prefer-str-enum-discriminator: warning
-  modeling/duplicate-class-name: warning
-  modeling/mutable-field-in-frozen-dataclass: warning
+  modeling/parallel-record-fields: error
+  modeling/prefer-error-name: error
+  modeling/str-enum-value-convention: error
+  modeling/redundant-str-enum-value: error
+  modeling/prefer-str-enum-discriminator: error
+  modeling/duplicate-class-name: error
+  modeling/mutable-field-in-frozen-dataclass: error
   # Typing
   typing/forbidden-future-annotations: error
-  typing/redundant-future-annotations: warning
-  typing/deprecated-async-contextmanager-return: warning
-  typing/duplicate-literal-type: warning
-  typing/literal-duplicates-enum: warning
-  typing/prefer-inline-type-parameters: warning
-  typing/prefer-unquoted-annotations: warning
+  typing/redundant-future-annotations: error
+  typing/deprecated-async-contextmanager-return: error
+  typing/duplicate-literal-type: error
+  typing/literal-duplicates-enum: error
+  typing/prefer-inline-type-parameters: error
+  typing/prefer-unquoted-annotations: error
   # Complexity
-  complexity/duplicate-function: warning
-  complexity/duplicate-parameter-group: warning
+  complexity/duplicate-function: error
+  complexity/duplicate-parameter-group: error
   # Flattening one nested loop reads fine as a comprehension.
-  complexity/excess-comprehension-steps: {severity: warning, max: 2}
-  complexity/excess-module-imports: warning
-  complexity/excess-positional-parameters: {severity: warning, max: 3}
+  complexity/excess-comprehension-steps: {severity: error, max: 2}
+  complexity/excess-module-imports: error
+  complexity/excess-positional-parameters: {severity: error, max: 3}
   # Split a module when its private helpers serve more than one concern.
-  complexity/excess-private-definitions: warning
-  complexity/forbidden-nested-conditional: warning
-  complexity/inline-call-argument: warning
-  complexity/inline-constructor-receiver: warning
-  complexity/unused-definition: warning
+  complexity/excess-private-definitions: error
+  complexity/forbidden-nested-conditional: error
+  complexity/inline-call-argument: error
+  complexity/inline-constructor-receiver: error
+  complexity/unused-definition: error
   # Idioms
-  idioms/bundled-instance-assignment: warning
-  idioms/conditional-dict-unpacking: warning
-  idioms/fallback-on-falsy-value: warning
-  idioms/duplicate-narrowing-assert: warning
-  idioms/loop-invariant-collection: warning
-  idioms/redundant-getattr: warning
-  idioms/redundant-name-alias: warning
-  idioms/prefer-match-type-dispatch: warning
+  idioms/bundled-instance-assignment: error
+  idioms/conditional-dict-unpacking: error
+  idioms/fallback-on-falsy-value: error
+  idioms/duplicate-narrowing-assert: error
+  idioms/loop-invariant-collection: error
+  idioms/redundant-getattr: error
+  idioms/redundant-name-alias: error
+  idioms/prefer-match-type-dispatch: error
   # Agent instructions
   docs/excess-instruction-words: {max: 500}
   # Suppressions
-  meta/missing-tool-suppression-reason: warning
+  meta/missing-tool-suppression-reason: error
   # Tests
   tests/private-access: error
-  tests/string-patch-target: warning
-  tests/excess-patches: {severity: warning, max: 3}
-  tests/missing-outcome-check: warning
-  tests/vacuous-assertion: warning
-  tests/echoed-expectation: warning
-  tests/stubbed-subject: warning
-  tests/missing-mock-spec: warning
-  tests/unbounded-wait: warning
-  tests/missing-await-assertion: warning
-  tests/nondeterministic-data: warning
-  tests/missing-skip-reason: warning
-  tests/fixture-shadowing: warning
-  tests/duplicate-test-double: warning
-  tests/parameter-dependent-branch: warning
-  tests/independent-case-loop: warning
+  tests/string-patch-target: error
+  tests/excess-patches: {severity: error, max: 3}
+  tests/missing-outcome-check: error
+  tests/vacuous-assertion: error
+  tests/echoed-expectation: error
+  tests/stubbed-subject: error
+  tests/missing-mock-spec: error
+  tests/unbounded-wait: error
+  tests/missing-await-assertion: error
+  tests/nondeterministic-data: error
+  tests/missing-skip-reason: error
+  tests/fixture-shadowing: error
+  tests/duplicate-test-double: error
+  tests/parameter-dependent-branch: error
+  tests/independent-case-loop: error
   tests/inline-cleanup: {repeated_cleanup: {}}
   # Design reviews
   complexity/excess-constructor-decisions: {severity: hint, max: 2}
