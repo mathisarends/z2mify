@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.26.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.27.0/smelt.schema.json
 version: 4
 
 project:
@@ -135,15 +135,19 @@ rules:
   typing/redundant-future-annotations: error
   typing/deprecated-async-contextmanager-return: error
   typing/duplicate-literal-type: error
+  typing/implicit-keyword-contract: error
   typing/literal-duplicates-enum: error
   typing/prefer-inline-type-parameters: error
   typing/prefer-unquoted-annotations: error
+  typing/untyped-dict-field: error
+  typing/untyped-dict-return: error
   complexity/duplicate-function: error
   complexity/duplicate-parameter-group: error
   complexity/excess-comprehension-steps: {severity: error, max: 2}
   complexity/excess-module-imports: error
   complexity/excess-positional-parameters: {severity: error, max: 3}
   complexity/excess-private-definitions: error
+  complexity/forbidden-generator-unpacking: error
   complexity/forbidden-nested-conditional: error
   complexity/inline-call-argument: error
   complexity/inline-constructor-receiver: error
@@ -167,6 +171,8 @@ rules:
   tests/stubbed-subject: error
   tests/missing-mock-spec: error
   tests/unbounded-wait: error
+  tests/real-time-wait: error
+  tests/elapsed-time-assertion: error
   tests/missing-await-assertion: error
   tests/nondeterministic-data: error
   tests/missing-skip-reason: error
