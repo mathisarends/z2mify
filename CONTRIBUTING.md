@@ -55,7 +55,7 @@ Z2MIFY_TEST_BROKER=mqtt://localhost:1883 uv run pytest -m integration
 ## CI and releases
 
 Pull requests and pushes to `main` run the hooks, unit tests on Python 3.12
-through 3.14, the Mosquitto integration tests, and a package build. CI checks the
+through 3.15, the Mosquitto integration tests, and a package build. CI checks the
 wheel and source distribution metadata and installs the wheel on Python 3.12.
 
 A pushed `v<version>` tag must point to a commit on `main` and match the

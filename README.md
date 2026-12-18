@@ -1,7 +1,7 @@
 # 🐝 z2mify
 
 ![Tests](https://github.com/mathisarends/z2mify/actions/workflows/tests.yml/badge.svg)
-![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue)
+![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-blue)
 ![PyPI](https://img.shields.io/pypi/v/z2mify)
 ![License](https://img.shields.io/badge/license-MIT-informational)
 

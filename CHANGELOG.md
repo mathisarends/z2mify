@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Python 3.15 support. On Python 3.15 and later, z2mify requires Pydantic 2.14
+  or newer within the 2.x series.
+
 ## [0.8.0] - 2026-12-18
 
 ### Added
