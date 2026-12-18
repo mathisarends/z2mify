@@ -5,7 +5,7 @@ import secrets
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import Self
+from typing import Self, TypedDict
 
 from pydantic import JsonValue
 
@@ -31,6 +31,17 @@ from z2mify.transport import BrokerAddress, Message, MqttTransport, Session, Tra
 logger = logging.getLogger(__name__)
 
 _MAX_RETAINED_BURST_SECONDS = 2.0
+
+
+class ClientOptions(TypedDict, total=False):
+    client_id: str | None
+    ready_timeout: float | None
+    rooms: RoomResolver | None
+    command_timeout: float
+    sync_timeout: float
+    # smelt: ignore-next[modeling/anonymous-tuple-record] -- Callers pass a plain pair.
+    reconnect_backoff: tuple[float, float]
+    clock: Callable[[], datetime] | None
 
 
 class Z2M(Commander):

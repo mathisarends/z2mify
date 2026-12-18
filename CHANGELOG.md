@@ -10,6 +10,25 @@ All notable changes to this project are documented here. The format follows
 
 - Python 3.15 support. On Python 3.15 and later, z2mify requires Pydantic 2.14
   or newer within the 2.x series.
+- `AnyReading` is the type of the values in `DeviceState.values`: a JSON value or
+  one of the state models such as `LightState`.
+- `z2mify.testing.switch()` accepts `access=`, e.g. `switch(access=1)` for a
+  read-only switch.
+
+### Changed
+
+- Type checkers now see the types of data that was `Any` before. Runtime
+  behaviour and serialized output stay the same.
+  - `DeviceState.values` is `dict[str, AnyReading]`. Narrow a value before you
+    calculate with it, or read it with `device.get(Temperature).value`.
+    Its JSON schema names the state models.
+  - `FakeZ2M.client()`, `add_device()` and `update_device()` name their keyword
+    arguments, so a misspelled option is reported and editors complete them.
+  - `FakeZ2M.state()`, `RecordedCommand.payload` and the expose builders return
+    JSON objects. `FakeZ2M` also accepts read-only mappings as input.
+- Development checks use Smelt 0.27.0 with its new rules for untyped
+  dictionaries, hidden keyword arguments, unpacked generators and tests that
+  wait in real time.
 
 ## [0.8.0] - 2026-12-18
 

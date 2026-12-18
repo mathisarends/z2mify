@@ -89,14 +89,14 @@ class _DeviceEvent(Event):
             and isinstance(data.get("device"), dict)
             and "device_state" in data
         ):
-            return event.model_copy(update=event._snapshot_fields())
+            return event._detached()
         return event
 
     @model_serializer(mode="wrap")
     def _serialize_state(self, serialize: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]  # a return type would replace Pydantic's serialization schema
-        return serialize(self.model_copy(update=self._snapshot_fields()))
+        return serialize(self._detached())
 
-    def _snapshot_fields(self) -> dict[str, Any]:
+    def _detached(self) -> Self:
         state = self.device_state
         live = LiveEntity(self.device.name)
         live.values.update(state.raw)
@@ -114,10 +114,10 @@ class _DeviceEvent(Event):
             }
         )
         device._live = live
-        updates: dict[str, Any] = {"device": device}
+        snapshots: dict[str, BaseModel] = {"device": device}
         if isinstance(self, ValueChanged):
-            updates["capability"] = self.capability.model_copy().bound(live)
-        return updates
+            snapshots["capability"] = self.capability.model_copy().bound(live)
+        return self.model_copy(update=snapshots)
 
 
 class _Valued[T](Protocol):

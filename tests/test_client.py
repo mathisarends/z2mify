@@ -1,5 +1,6 @@
 import asyncio
-from contextlib import nullcontext
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager, nullcontext
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -22,15 +23,15 @@ from z2mify import (
     Z2MError,
 )
 from z2mify.testing import FakeZ2M, numeric
-from z2mify.transport import Transport
+from z2mify.transport import Session, Transport
 
 KLIMA = "arbeitszimmer/klima"
 SYNC_TOPIC = "z2mify/sync/test"
 
 
 class _DelayedEcho(FakeZ2M):
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, *, publish_registry: bool = True) -> None:
+        super().__init__(publish_registry=publish_registry)
         self.delay = False
         self.markers: asyncio.Queue[bytes] = asyncio.Queue()
 
@@ -46,6 +47,20 @@ class _DelayedEcho(FakeZ2M):
     async def next_marker(self) -> bytes:
         async with asyncio.timeout(1):
             return await self.markers.get()
+
+
+class _OfflineAtStartup(_DelayedEcho):
+    def __init__(self) -> None:
+        super().__init__(publish_registry=False)
+        self.online = False
+        self.refusals: asyncio.Queue[None] = asyncio.Queue()
+
+    @asynccontextmanager
+    async def connect(self) -> AsyncGenerator[Session, None]:
+        if not self.online:
+            self.refusals.put_nowait(None)
+        async with super().connect() as session:
+            yield session
 
 
 @pytest.fixture
@@ -142,23 +157,26 @@ async def test_raises_connection_failed_when_the_broker_is_down(fake: FakeZ2M) -
 
 
 async def test_waits_for_the_broker_and_the_registry_without_a_ready_timeout() -> None:
-    fake = FakeZ2M(publish_registry=False)
-    fake.online = False
-    z2m = fake.client(ready_timeout=None)
+    broker = _OfflineAtStartup()
+    broker.delay = True
+    z2m = broker.client(client_id="test", ready_timeout=None, sync_timeout=0.05)
     lost = z2m.events(ConnectionLost)
     startup = asyncio.create_task(z2m.connect())
     try:
         async with asyncio.timeout(2):
-            await asyncio.sleep(0.05)
+            await broker.refusals.get()
+            await broker.refusals.get()
             assert not startup.done()
 
-            fake.online = True
-            await asyncio.sleep(0.15)
+            broker.online = True
+            broker.publish(SYNC_TOPIC, await broker.next_marker())
+            with pytest.raises(SyncTimeout):
+                await z2m.sync()
             assert z2m.connected
             assert not startup.done()
 
-            fake.publish("zigbee2mqtt/bridge/devices", b"[]", retain=True)
-            fake.publish("zigbee2mqtt/bridge/groups", b"[]", retain=True)
+            broker.publish("zigbee2mqtt/bridge/devices", b"[]", retain=True)
+            broker.publish("zigbee2mqtt/bridge/groups", b"[]", retain=True)
             await startup
     finally:
         await z2m.close()
@@ -382,8 +400,9 @@ async def test_missing_replay_echo_restarts_only_the_stalled_session() -> None:
             assert fresh != stale
             broker.publish(SYNC_TOPIC, fresh)
             assert isinstance(await anext(events), Resynced)
+            with pytest.raises(SyncTimeout):
+                await client.sync()
             broker.delay = False
-            await asyncio.sleep(0.15)
             await client.sync()
             events.close()
             assert [event async for event in events] == []
@@ -398,10 +417,13 @@ async def test_reconnects_once_without_access_to_the_sync_topic(
         assert f"has not echoed a message on {SYNC_TOPIC}" in caplog.text
         events = z2m.events(ConnectionLost, ConnectionRestored, Resynced)
         await read_only_broker.drop_connections()
-        await asyncio.sleep(0.25)
+        async with asyncio.timeout(2):
+            seen = [type(await anext(events)) for _ in range(3)]
+            with pytest.raises(SyncTimeout):
+                await z2m.sync()
         assert z2m.connected
         events.close()
-        seen = [type(event) async for event in events]
+        assert [event async for event in events] == []
     assert seen == [ConnectionLost, ConnectionRestored, Resynced]
 
 

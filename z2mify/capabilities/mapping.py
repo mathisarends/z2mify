@@ -1,11 +1,21 @@
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 
 from z2mify.capabilities.capability import Capability, RawFeature
-from z2mify.capabilities.controls import Climate, ControlField, Cover, Fan, Lock
-from z2mify.capabilities.lights import ColorMode, Light, ValueRange
+from z2mify.capabilities.controls import (
+    Climate,
+    ClimateState,
+    ControlField,
+    Cover,
+    CoverState,
+    Fan,
+    FanState,
+    Lock,
+    LockState,
+)
+from z2mify.capabilities.lights import ColorMode, Light, LightState, ValueRange
 from z2mify.capabilities.sensors import (
     CO2,
     PM10,
@@ -21,6 +31,7 @@ from z2mify.capabilities.sensors import (
     LinkQuality,
     Occupancy,
     PowerMeter,
+    PowerReading,
     Presence,
     Pressure,
     Smoke,
@@ -87,6 +98,15 @@ type AnyCapability = Annotated[
     | RawFeature,
     Field(discriminator="type"),
 ]
+type AnyReading = (
+    JsonValue
+    | ClimateState
+    | CoverState
+    | FanState
+    | LightState
+    | LockState
+    | PowerReading
+)
 
 
 def build_capabilities(
@@ -135,9 +155,8 @@ def _shared_light(lights: Sequence[Light]) -> Light:
     color_temp_ranges = [light.color_temp_range for light in lights]
     brightness = common_range(brightness_ranges)
     color_temp = common_range(color_temp_ranges)
-    modes = set(lights[0].color_modes).intersection(
-        *(light.color_modes for light in lights)
-    )
+    color_modes = [light.color_modes for light in lights]
+    modes = set(color_modes[0]).intersection(*color_modes)
     return Light(
         state_key="state",
         access=Access.PUBLISHED | Access.SETTABLE,

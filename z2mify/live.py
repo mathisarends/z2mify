@@ -18,6 +18,7 @@ from z2mify.exposes import (
 
 type Expectation = Callable[[Any], bool]
 type Command = Literal["set", "get"]
+type Payload = dict[str, JsonValue]
 
 _TOGGLE = "toggle"
 _STOP = "stop"

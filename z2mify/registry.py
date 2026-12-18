@@ -36,7 +36,7 @@ from z2mify.events import (
     ValueChanged,
 )
 from z2mify.exposes import salvage_exposes
-from z2mify.live import Commander, LiveEntity, parse_availability
+from z2mify.live import Commander, LiveEntity, Payload, parse_availability
 from z2mify.rooms import RoomResolver, resolve_room
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,7 @@ _MAX_REPORTS_OF_UNKNOWN_NAMES = 1024
 @dataclass(frozen=True, kw_only=True)
 class _PendingState:
     name: str
-    payload: Mapping[str, Any]
+    payload: Payload
     at: datetime
     retained: bool
 

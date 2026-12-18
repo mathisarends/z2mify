@@ -21,6 +21,7 @@ from .lights import (
 )
 from .mapping import (
     AnyCapability,
+    AnyReading,
     build_capabilities,
     find_default,
     shared_controls,
@@ -62,6 +63,7 @@ __all__ = [
     "PM25",
     "VOC",
     "AnyCapability",
+    "AnyReading",
     "Battery",
     "BatteryLow",
     "BinarySensor",
