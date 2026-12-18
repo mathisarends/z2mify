@@ -55,7 +55,7 @@ class FakeZ2M(Transport):
         self.commands: list[RecordedCommand] = []
         self._devices: list[dict[str, Any]] = [dict(d) for d in devices]
         self._groups: list[dict[str, Any]] = [dict(g) for g in groups]
-        self._states: dict[str, dict[str, Any]] = {}
+        self._states: dict[str, Payload] = {}
         self._retained: dict[str, bytes] = {}
         self._sessions: set[_FakeSession] = set()
         self._publish_registry = publish_registry
@@ -238,8 +238,9 @@ class FakeZ2M(Transport):
             stops_cover = value == "STOP" and key.startswith("state")
             if stops_cover:
                 value = state.get(key, "OPEN")
-            if isinstance(value, dict) and isinstance(state.get(key), dict):
-                value = {**state[key], **value}
+            previous = state.get(key)
+            if isinstance(value, dict) and isinstance(previous, dict):
+                value = {**previous, **value}
             state[key] = value
         self.publish(f"{self.base_topic}/{name}", _encode(state), retain=True)
 
