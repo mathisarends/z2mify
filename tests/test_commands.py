@@ -190,11 +190,9 @@ async def test_endpoint_sensors_preserve_group_controls() -> None:
 
 async def test_group_prefers_endpoint_controls_per_kind() -> None:
     fake = FakeZ2M()
-    readonly = switch(endpoint="left")
-    readonly["features"][0]["access"] = 1
     fake.add_device(
         "module",
-        exposes=[switch(), light(), readonly],
+        exposes=[switch(), light(), switch(endpoint="left", access=1)],
         endpoints={"1": {"name": "left"}},
     )
     fake.add_group("room", ["module"])
@@ -307,9 +305,7 @@ async def test_raw_set_validates_known_keys(fake: FakeZ2M) -> None:
 
 async def test_read_only_switches_raise(bridge_devices: list[dict[str, Any]]) -> None:
     fake = FakeZ2M()
-    read_only = switch()
-    read_only["features"][0]["access"] = 1
-    fake.add_device("relay", exposes=[read_only])
+    fake.add_device("relay", exposes=[switch(access=1)])
 
     async with fake.client() as z2m:
         with pytest.raises(CapabilityNotWritable):

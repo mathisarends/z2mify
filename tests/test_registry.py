@@ -270,8 +270,7 @@ def test_groups_share_controls_all_members_support(registry: Registry) -> None:
 def test_group_controls_use_the_member_endpoint(endpoint: int | str) -> None:
     registry = Registry(commander=None, rooms=None)
     ieee = "0x0000000000000001"
-    left = switch(endpoint="left")
-    left["features"][0]["access"] = 1
+    left = switch(endpoint="left", access=1)
     registry.apply_devices(
         [
             {

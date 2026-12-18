@@ -10,7 +10,7 @@ from collections.abc import (
 from datetime import datetime
 from enum import StrEnum
 from functools import cached_property
-from typing import Annotated, Any, overload
+from typing import Annotated, overload
 
 from pydantic import (
     AfterValidator,
@@ -27,6 +27,7 @@ from z2mify.capabilities import (
     PM25,
     VOC,
     AnyCapability,
+    AnyReading,
     Battery,
     BatteryLow,
     Capability,
@@ -88,7 +89,7 @@ class DeviceState(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     raw: dict[str, JsonValue]
-    values: dict[str, Any]
+    values: dict[str, AnyReading]
     updated_at: dict[str, datetime]
     available: bool | None
     last_seen: datetime | None
@@ -171,8 +172,8 @@ class _Controllable(BaseModel):
             return expose.published
         return any(key in c.keys for c in self._all_capabilities())
 
-    def _values(self) -> dict[str, Any]:
-        values: dict[str, Any] = {}
+    def _values(self) -> dict[str, AnyReading]:
+        values: dict[str, AnyReading] = {}
         for capability in self._all_capabilities():
             values.setdefault(capability.name, capability.value)
         return values

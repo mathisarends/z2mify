@@ -1,16 +1,21 @@
 import asyncio
 import json
 import secrets
-from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypedDict, Unpack
 
-from z2mify.client import Z2M
+from z2mify.client import Z2M, ClientOptions
 from z2mify.errors import ConnectionFailed
 from z2mify.exposes import Access, keyed, parse_exposes
+from z2mify.live import Payload
 from z2mify.transport import Message, Session, Transport
-
-type Payload = dict[str, Any]
 
 _READ = int(Access.PUBLISHED)
 _READ_WRITE = int(Access.PUBLISHED | Access.SETTABLE | Access.GETTABLE)
@@ -22,13 +27,23 @@ class RecordedCommand(NamedTuple):
     payload: Payload
 
 
+class DeviceEntry(TypedDict, total=False):
+    type: str
+    power_source: str
+    supported: bool
+    disabled: bool
+    interview_completed: bool
+    endpoints: Payload
+    definition: Payload | None
+
+
 class FakeZ2M(Transport):
     def __init__(
         self,
         *,
         base_topic: str = "zigbee2mqtt",
-        devices: Iterable[Payload] = (),
-        groups: Iterable[Payload] = (),
+        devices: Iterable[Mapping[str, Any]] = (),
+        groups: Iterable[Mapping[str, Any]] = (),
         publish_registry: bool = True,
         respond_to_commands: bool = True,
         cache_state: bool = True,
@@ -38,15 +53,15 @@ class FakeZ2M(Transport):
         self._cache_state = cache_state
         self.online = True
         self.commands: list[RecordedCommand] = []
-        self._devices: list[Payload] = [dict(d) for d in devices]
-        self._groups: list[Payload] = [dict(g) for g in groups]
-        self._states: dict[str, Payload] = {}
+        self._devices: list[dict[str, Any]] = [dict(d) for d in devices]
+        self._groups: list[dict[str, Any]] = [dict(g) for g in groups]
+        self._states: dict[str, dict[str, Any]] = {}
         self._retained: dict[str, bytes] = {}
         self._sessions: set[_FakeSession] = set()
         self._publish_registry = publish_registry
         self._publish_startup()
 
-    def client(self, **options: Any) -> Z2M:
+    def client(self, **options: Unpack[ClientOptions]) -> Z2M:
         options.setdefault("ready_timeout", 2.0)
         options.setdefault("reconnect_backoff", (0.01, 0.05))
         return Z2M(base_topic=self.base_topic, transport=self, **options)
@@ -67,21 +82,19 @@ class FakeZ2M(Transport):
         self,
         name: str,
         *,
-        exposes: Sequence[Payload] = (),
+        exposes: Sequence[Mapping[str, Any]] = (),
         ieee: str | None = None,
         model: str = "fake",
         vendor: str = "z2mify",
-        type: str = "EndDevice",
-        power_source: str = "Battery",
-        **entry: Any,
+        **entry: Unpack[DeviceEntry],
     ) -> str:
         ieee = ieee or f"0x{secrets.token_hex(8)}"
         self._devices.append(
             {
                 "ieee_address": ieee,
                 "friendly_name": name,
-                "type": type,
-                "power_source": power_source,
+                "type": "EndDevice",
+                "power_source": "Battery",
                 "supported": True,
                 "disabled": False,
                 "interview_completed": True,
@@ -93,7 +106,11 @@ class FakeZ2M(Transport):
         return ieee
 
     def update_device(
-        self, name: str, *, exposes: Sequence[Payload] | None = None, **entry: Any
+        self,
+        name: str,
+        *,
+        exposes: Sequence[Mapping[str, Any]] | None = None,
+        **entry: Unpack[DeviceEntry],
     ) -> None:
         for device in self._devices:
             if device["friendly_name"] == name:
@@ -136,7 +153,9 @@ class FakeZ2M(Transport):
     def state(self, name: str) -> Payload:
         return dict(self._states.get(name, {}))
 
-    async def report(self, name: str, payload: Payload, *, retain: bool = True) -> None:
+    async def report(
+        self, name: str, payload: Mapping[str, Any], *, retain: bool = True
+    ) -> None:
         state = self._states.setdefault(name, {})
         state.update(payload)
         topic = f"{self.base_topic}/{name}"
@@ -361,7 +380,7 @@ def light(
                 ],
             }
         )
-    return {"type": "light", "features": features}
+    return {"type": "light", "features": [*features]}
 
 
 def numeric(
@@ -410,12 +429,13 @@ def binary(
 def switch(
     *,
     endpoint: str | None = None,
+    access: int = _READ_WRITE,
 ) -> Payload:
-    state = {
+    state: Payload = {
         "type": "binary",
         "name": "state",
         "property": _key("state", endpoint),
-        "access": _READ_WRITE,
+        "access": access,
         "value_on": "ON",
         "value_off": "OFF",
         "value_toggle": "TOGGLE",
@@ -427,7 +447,9 @@ def switch(
 
 
 def _definition(
-    model: str = "fake", vendor: str = "z2mify", exposes: Sequence[Payload] = ()
+    model: str = "fake",
+    vendor: str = "z2mify",
+    exposes: Sequence[Any] = (),
 ) -> Payload:
     return {
         "model": model,
@@ -437,7 +459,7 @@ def _definition(
     }
 
 
-def _advertised_actions(device: Payload) -> set[str]:
+def _advertised_actions(device: Mapping[str, Any]) -> set[str]:
     match device:
         case {"definition": {"exposes": list() as exposes}}:
             try:
