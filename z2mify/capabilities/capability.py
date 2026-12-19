@@ -76,9 +76,7 @@ class Capability(BaseModel):
     @computed_field
     @property
     def updated_at(self) -> datetime | None:
-        stamps = [
-            self._live.updated_at[k] for k in self.keys if k in self._live.updated_at
-        ]
+        stamps = (at for k in self.keys if (at := self._live.updated_at(k)) is not None)
         return max(stamps, default=None)
 
     def bound(self, live: LiveEntity) -> Self:
@@ -86,7 +84,7 @@ class Capability(BaseModel):
         return self
 
     def _raw(self, key: str | None) -> Any:
-        return None if key is None else self._live.values.get(key)
+        return None if key is None else self._live.value(key)
 
     def _require_writable(self, key: str | None, access: Access) -> str:
         if key is None or Access.SETTABLE not in access:

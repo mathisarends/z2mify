@@ -76,7 +76,8 @@ Zigbee2MQTT passes `ready_timeout=None`: entering then retries with the same
 backoff and waits until the device registry is there. Wrap it in
 `asyncio.timeout()` to set a limit of your own.
 
-Lost connections are retried with exponential backoff (1 s up to 30 s). After a
+Lost connections are retried with exponential backoff. Set the initial and
+maximum delay in seconds with `reconnect_backoff=(1.0, 30.0)` (the default). After a
 reconnect the registry and state refresh from retained messages, and the event
 stream reports `ConnectionLost` and `ConnectionRestored`. Until the broker has
 replayed them, devices and state still show what was known before the outage;

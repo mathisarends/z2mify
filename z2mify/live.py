@@ -3,7 +3,8 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal
+from enum import StrEnum
+from typing import Any, Literal, Self
 
 from pydantic import JsonValue
 
@@ -23,6 +24,12 @@ type Payload = dict[str, JsonValue]
 _TOGGLE = "toggle"
 _STOP = "stop"
 _MILLISECONDS_PER_SECOND = 1000
+
+
+class BridgeTopic(StrEnum):
+    DEVICES = "bridge/devices"
+    GROUPS = "bridge/groups"
+    STATE = "bridge/state"
 
 
 @dataclass(eq=False)
@@ -54,21 +61,47 @@ class LiveEntity:
     def __init__(self, name: str, commander: Commander | None = None) -> None:
         self.name = name
         self.commander = commander
-        self.values: dict[str, Any] = {}
-        self.updated_at: dict[str, datetime] = {}
+        self._readings: dict[str, _Reading] = {}
         self.available: bool | None = None
         self.last_seen: datetime | None = None
         self._waiters: list[_Confirmation] = []
 
+    @classmethod
+    def snapshot(
+        cls, name: str, raw: Payload, updated_at: Mapping[str, datetime]
+    ) -> Self:
+        live = cls(name)
+        live._readings = {
+            key: _Reading(value, updated_at.get(key)) for key, value in raw.items()
+        }
+        return live
+
+    def value(self, key: str) -> JsonValue:
+        reading = self._readings.get(key)
+        return reading.value if reading is not None else None
+
+    def updated_at(self, key: str) -> datetime | None:
+        reading = self._readings.get(key)
+        return reading.updated_at if reading is not None else None
+
+    def raw(self) -> Payload:
+        return {key: reading.value for key, reading in self._readings.items()}
+
+    def timestamps(self) -> dict[str, datetime]:
+        return {
+            key: reading.updated_at
+            for key, reading in self._readings.items()
+            if reading.updated_at is not None
+        }
+
     def detach(self) -> None:
         self.commander = None
 
-    def merge(self, payload: Mapping[str, Any], received_at: datetime) -> None:
+    def merge(self, payload: Mapping[str, JsonValue], received_at: datetime) -> None:
         seen = _parse_last_seen(payload.get("last_seen"))
         at = seen or received_at
         for key, value in payload.items():
-            self.values[key] = value
-            self.updated_at[key] = at
+            self._readings[key] = _Reading(value, at)
         if self.last_seen is None or at >= self.last_seen:
             self.last_seen = at
         self._resolve_waiters(payload)
@@ -118,7 +151,7 @@ class LiveEntity:
             expect = waiter.expect
             waiter.reported.update(expect.keys() & payload.keys())
             if all(
-                key in waiter.reported and check(self.values[key])
+                key in waiter.reported and check(self._readings[key].value)
                 for key, check in expect.items()
             ):
                 waiter.future.set_result(None)
@@ -150,6 +183,12 @@ def expect_value(wanted: object) -> Expectation:
             isinstance(actual, str) and actual.upper() == wanted.upper()
         )
     return lambda actual: same_json_value(actual, wanted)
+
+
+@dataclass(frozen=True, slots=True)
+class _Reading:
+    value: JsonValue
+    updated_at: datetime | None
 
 
 def _is_command(wanted: object, command: str) -> bool:

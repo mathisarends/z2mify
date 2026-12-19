@@ -26,9 +26,14 @@ All notable changes to this project are documented here. The format follows
     arguments, so a misspelled option is reported and editors complete them.
   - `FakeZ2M.state()`, `RecordedCommand.payload` and the expose builders return
     JSON objects. `FakeZ2M` also accepts read-only mappings as input.
-- Development checks use Smelt 0.27.0 with its new rules for untyped
-  dictionaries, hidden keyword arguments, unpacked generators and tests that
-  wait in real time.
+- Development checks use Smelt 0.28.0. They cover untyped dictionaries,
+  hidden keyword arguments, unpacked generators, real-time waits in tests,
+  parallel mappings, repeated string dispatch and complex boolean conditions.
+
+### Fixed
+
+- The registry keeps the same device instance when a malformed entry is
+  followed by the last valid definition. Live readings stay attached.
 
 ## [0.8.0] - 2026-12-18
 

@@ -5,7 +5,7 @@ from typing import Any, get_args
 
 from z2mify.device import Device, DeviceCollection, Group
 from z2mify.events import AnyEvent, BridgeStateChanged, MessageSkipped
-from z2mify.live import Command, Commander, parse_availability
+from z2mify.live import BridgeTopic, Command, Commander, parse_availability
 from z2mify.registry import Registry
 from z2mify.rooms import RoomResolver
 
@@ -93,11 +93,11 @@ class Decoder:
         self, relative: str, payload: bytes, at: datetime, *, retained: bool
     ) -> list[AnyEvent]:
         registry = self._registry
-        if relative == "bridge/devices":
+        if relative == BridgeTopic.DEVICES:
             return registry.apply_devices(json.loads(payload), at)
-        if relative == "bridge/groups":
+        if relative == BridgeTopic.GROUPS:
             return registry.apply_groups(json.loads(payload))
-        if relative == "bridge/state":
+        if relative == BridgeTopic.STATE:
             return self._set_bridge_state(_availability(payload), at)
         if relative.startswith("bridge/"):
             return []

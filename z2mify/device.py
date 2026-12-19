@@ -106,9 +106,9 @@ class _Controllable(BaseModel):
     @property
     def state(self) -> DeviceState:
         return DeviceState(
-            raw=dict(self._live.values),
+            raw=self._live.raw(),
             values=self._values(),
-            updated_at=dict(self._live.updated_at),
+            updated_at=self._live.timestamps(),
             available=self._live.available,
             last_seen=self._live.last_seen,
         )

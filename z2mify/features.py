@@ -55,12 +55,12 @@ class Feature(BaseModel):
     @computed_field
     @property
     def value(self) -> JsonValue:
-        return self._live.values.get(self.key)
+        return self._live.value(self.key)
 
     @computed_field
     @property
     def updated_at(self) -> datetime | None:
-        return self._live.updated_at.get(self.key)
+        return self._live.updated_at(self.key)
 
     async def refresh(self) -> None:
         if not self.expose.gettable:

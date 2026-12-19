@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.27.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.28.0/smelt.schema.json
 version: 4
 
 project:
@@ -77,10 +77,17 @@ architecture:
       modules: [z2mify]
       may_depend_on: [errors, protocol, model, decoder, client]
 
+docs:
+  budgets:
+    CONTRIBUTING.md: 500
+
 style:
   comments: forbid
   docstrings: interfaces
+  attribute_docstring_readers: []
   module_docstrings: forbid
+  module_logger_name: logger
+  ordering: {constants_first: true}
   private_modules: forbid
   reexports: all
   str_enum_values: explicit
@@ -123,12 +130,16 @@ rules:
   modeling/anonymous-dict-return: error
   modeling/anonymous-tuple-record: error
   modeling/dataclass-field-mutation: error
+  modeling/excess-literal-key-lookups: error
   modeling/forbidden-class-affix: error
+  modeling/parallel-mapping-fields: error
   modeling/parallel-record-fields: error
   modeling/prefer-error-name: error
   modeling/str-enum-value-convention: error
   modeling/redundant-str-enum-value: error
+  modeling/prefer-str-enum-alias: error
   modeling/prefer-str-enum-discriminator: error
+  modeling/prefer-str-enum-dispatch: error
   modeling/duplicate-class-name: error
   modeling/mutable-field-in-frozen-dataclass: error
   typing/forbidden-future-annotations: error
@@ -138,11 +149,16 @@ rules:
   typing/implicit-keyword-contract: error
   typing/literal-duplicates-enum: error
   typing/prefer-inline-type-parameters: error
+  typing/prefer-named-mapping-key: error
+  typing/prefer-narrow-string-parameter: error
   typing/prefer-unquoted-annotations: error
   typing/untyped-dict-field: error
   typing/untyped-dict-return: error
   complexity/duplicate-function: error
   complexity/duplicate-parameter-group: error
+  complexity/excess-attribute-depth: error
+  complexity/excess-boolean-nesting: error
+  complexity/excess-boolean-terms: error
   complexity/excess-comprehension-steps: {severity: error, max: 2}
   complexity/excess-module-imports: error
   complexity/excess-positional-parameters: {severity: error, max: 3}
@@ -157,11 +173,15 @@ rules:
   idioms/fallback-on-falsy-value: error
   idioms/duplicate-narrowing-assert: error
   idioms/loop-invariant-collection: error
+  idioms/prefer-callable-instance: error
   idioms/redundant-getattr: error
   idioms/redundant-name-alias: error
   idioms/prefer-match-type-dispatch: error
   docs/excess-instruction-words: {max: 500}
   meta/missing-tool-suppression-reason: error
+  meta/unused-allowance: error
+  pydantic/forbidden-settings-default: error
+  pydantic/prefer-secret-type: error
   tests/private-access: error
   tests/string-patch-target: error
   tests/excess-patches: {severity: error, max: 3}

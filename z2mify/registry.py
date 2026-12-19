@@ -44,6 +44,12 @@ logger = logging.getLogger(__name__)
 _MAX_REPORTS_OF_UNKNOWN_NAMES = 1024
 
 
+@dataclass(frozen=True)
+class _RegisteredDevice:
+    device: Device
+    entry: BridgeDevice
+
+
 @dataclass(frozen=True, kw_only=True)
 class _PendingState:
     name: str
@@ -78,9 +84,7 @@ class Registry:
     def __init__(self, commander: Commander | None, rooms: RoomResolver | None) -> None:
         self._commander = commander
         self._rooms = rooms
-        self._devices: dict[str, Device] = {}
-        self._device_entries: dict[str, object] = {}
-        self._device_live: dict[str, LiveEntity] = {}
+        self._devices: dict[str, _RegisteredDevice] = {}
         self._groups: dict[int, Group] = {}
         self._group_entries: dict[int, BridgeGroup] = {}
         self._group_live: dict[int, LiveEntity] = {}
@@ -98,7 +102,8 @@ class Registry:
 
     @property
     def devices(self) -> DeviceCollection:
-        return DeviceCollection(sorted(self._devices.values(), key=lambda d: d.name))
+        devices = (record.device for record in self._devices.values())
+        return DeviceCollection(sorted(devices, key=lambda d: d.name))
 
     @property
     def groups(self) -> list[Group]:
@@ -111,7 +116,7 @@ class Registry:
             found = self._devices.get(normalize_ieee(ieee))
             if found is None:
                 raise DeviceNotFound(f"No device with IEEE address {ieee!r}")
-            return found
+            return found.device
         entity = self._by_name.get(name) if name is not None else None
         if not isinstance(entity, Device):
             raise DeviceNotFound(f"No device named {name!r}")
@@ -128,7 +133,9 @@ class Registry:
         return entity if isinstance(entity, Group) else None
 
     def rooms(self) -> list[str]:
-        rooms = {d.room for d in self._devices.values() if d.room is not None}
+        rooms = {
+            r.device.room for r in self._devices.values() if r.device.room is not None
+        }
         return sorted(rooms)
 
     def is_known(self, name: str) -> bool:
@@ -140,23 +147,20 @@ class Registry:
 
     def apply_devices(self, payload: object, at: datetime) -> list[AnyEvent]:
         entries = _entries(payload)
-        devices: dict[str, Device] = {}
-        device_entries: dict[str, object] = {}
+        devices: dict[str, _RegisteredDevice] = {}
         for entry in entries:
-            device = self._read_device(entry)
-            if device is not None:
-                devices[device.ieee] = device
-                device_entries[device.ieee] = entry
+            record = self._read_device(entry)
+            if record is not None:
+                devices[record.device.ieee] = record
 
         if entries and not devices:
             return []
 
         events = _registry_changes(self._devices, devices, at)
         for ieee in self._devices.keys() - devices.keys():
-            self._device_live.pop(ieee).detach()
+            self._devices[ieee].device._live.detach()
 
         self._devices = devices
-        self._device_entries = device_entries
         self.devices_loaded = True
         self._rebuild_groups()
         events.extend(self._replay_pending())
@@ -280,7 +284,7 @@ class Registry:
             ]
         return []
 
-    def _read_device(self, entry: object) -> Device | None:
+    def _read_device(self, entry: object) -> _RegisteredDevice | None:
         try:
             parsed = BridgeDevice.model_validate(entry)
         except ValidationError as error:
@@ -292,16 +296,19 @@ class Registry:
             return None
         ieee = normalize_ieee(parsed.ieee_address)
         known = self._devices.get(ieee)
-        if known is not None and self._device_entries.get(ieee) == entry:
+        if known is not None and known.entry == parsed:
             return known
-        return self._build_device(parsed, ieee)
+        live = (
+            known.device._live
+            if known is not None
+            else LiveEntity(parsed.friendly_name, self._commander)
+        )
+        device = self._build_device(parsed, ieee, live)
+        return _RegisteredDevice(device, parsed)
 
-    def _build_device(self, parsed: BridgeDevice, ieee: str) -> Device:
-        live = self._device_live.get(ieee)
-        if live is None:
-            live = self._device_live[ieee] = LiveEntity(
-                parsed.friendly_name, self._commander
-            )
+    def _build_device(
+        self, parsed: BridgeDevice, ieee: str, live: LiveEntity
+    ) -> Device:
         live.name = parsed.friendly_name
         definition = parsed.definition or BridgeDefinition()
 
@@ -351,9 +358,9 @@ class Registry:
             ]
             controls = shared_controls(
                 [
-                    _member_capabilities(d, endpoint)
-                    for d, endpoint in members
-                    if d is not None
+                    _member_capabilities(record.device, endpoint)
+                    for record, endpoint in members
+                    if record is not None
                 ]
                 if all(d is not None for d, _ in members)
                 else []
@@ -371,7 +378,7 @@ class Registry:
             groups[group_id] = group
         self._groups = groups
         groups_by_name = {g.name: g for g in groups.values()}
-        devices_by_name = {d.name: d for d in self._devices.values()}
+        devices_by_name = {r.device.name: r.device for r in self._devices.values()}
         self._by_name = {**groups_by_name, **devices_by_name}
 
 
@@ -389,22 +396,26 @@ def _reason(error: ValidationError) -> str:
 
 
 def _registry_changes(
-    previous: Mapping[str, Device], devices: Mapping[str, Device], at: datetime
+    previous: Mapping[str, _RegisteredDevice],
+    devices: Mapping[str, _RegisteredDevice],
+    at: datetime,
 ) -> list[AnyEvent]:
     events: list[AnyEvent] = []
-    for ieee, device in devices.items():
-        old = previous.get(ieee)
-        if old is None:
+    for ieee, record in devices.items():
+        device = record.device
+        known = previous.get(ieee)
+        if known is None:
             events.append(DeviceAdded(at=at, device=device))
             continue
+        old = known.device
         renamed = old.name != device.name
         if renamed:
             events.append(DeviceRenamed(at=at, device=device, old_name=old.name))
         if _updated(old, device, renamed=renamed):
             events.append(DeviceUpdated(at=at, device=device))
     events.extend(
-        DeviceRemoved(at=at, device=device)
-        for ieee, device in previous.items()
+        DeviceRemoved(at=at, device=record.device)
+        for ieee, record in previous.items()
         if ieee not in devices
     )
     return events
