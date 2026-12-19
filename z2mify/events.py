@@ -98,9 +98,7 @@ class _DeviceEvent(Event):
 
     def _detached(self) -> Self:
         state = self.device_state
-        live = LiveEntity(self.device.name)
-        live.values.update(state.raw)
-        live.updated_at.update(state.updated_at)
+        live = LiveEntity.snapshot(self.device.name, state.raw, state.updated_at)
         live.available = state.available
         live.last_seen = state.last_seen
         device = self.device.model_copy(
@@ -146,7 +144,8 @@ class StateReported(_DeviceEvent):
     ) -> datetime | None:
         if not self.device.has(kind, endpoint):
             return None
-        return self.device_state.updated_at.get(self.device.get(kind, endpoint).key)
+        state = self.device_state
+        return state.updated_at.get(self.device.get(kind, endpoint).key)
 
     @overload
     def reading(
@@ -191,8 +190,9 @@ class StateReported(_DeviceEvent):
         return sensor if sensor.key in self.payload else None
 
     def _snapshot[C: Capability](self, capability: C, raw: dict[str, JsonValue]) -> C:
-        snapshot = LiveEntity(self.device.name)
-        snapshot.values.update(raw)
+        snapshot = LiveEntity.snapshot(
+            self.device.name, raw, self.device_state.updated_at
+        )
         return capability.model_copy().bound(snapshot)
 
 

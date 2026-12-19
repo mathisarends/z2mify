@@ -15,7 +15,7 @@ from z2mify import (
     Temperature,
     ValueChanged,
 )
-from z2mify.testing import FakeZ2M
+from z2mify.testing import FakeZ2M, numeric
 
 THERMOSTAT = "office/thermostat"
 ZONES = "office/zones"
@@ -124,6 +124,34 @@ async def test_climate_uses_advertised_endpoint_keys(climate_bridge: FakeZ2M) ->
         (ZONES, "set", {"fan_west": "auto"}),
         (ZONES, "set", {"preset_west": "eco"}),
     ]
+
+
+async def test_occupied_heating_setpoint_takes_priority_over_current() -> None:
+    bridge = FakeZ2M()
+    bridge.add_device(
+        THERMOSTAT,
+        exposes=[
+            {
+                "type": "climate",
+                "features": [
+                    numeric("occupied_heating_setpoint", access=3),
+                    numeric("current_heating_setpoint", access=3),
+                    {
+                        "type": "enum",
+                        "name": "local_temperature",
+                        "property": "status",
+                        "values": ["ok"],
+                    },
+                ],
+            }
+        ],
+    )
+    async with bridge.client() as client:
+        device = client.device(THERMOSTAT)
+        await device.climate.set_temperature(21)
+        assert device.climate.local_sensor is None
+        assert device.has_feature("status")
+    assert bridge.commands == [(THERMOSTAT, "set", {"occupied_heating_setpoint": 21})]
 
 
 @pytest.mark.parametrize("temperature", [4, 30.5, 21.2, float("nan")])

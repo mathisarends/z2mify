@@ -5,7 +5,7 @@ import secrets
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import Self, TypedDict
+from typing import NamedTuple, Self, TypedDict
 
 from pydantic import JsonValue
 
@@ -24,13 +24,16 @@ from z2mify.events import (
     Kind,
     Resynced,
 )
-from z2mify.live import Command, Commander
+from z2mify.live import BridgeTopic, Command, Commander
 from z2mify.rooms import RoomResolver
 from z2mify.transport import BrokerAddress, Message, MqttTransport, Session, Transport
 
 logger = logging.getLogger(__name__)
 
 _MAX_RETAINED_BURST_SECONDS = 2.0
+
+# smelt: ignore-next[modeling/anonymous-tuple-record] -- Callers pass a plain pair.
+type _BackoffPair = tuple[float, float]
 
 
 class ClientOptions(TypedDict, total=False):
@@ -39,8 +42,7 @@ class ClientOptions(TypedDict, total=False):
     rooms: RoomResolver | None
     command_timeout: float
     sync_timeout: float
-    # smelt: ignore-next[modeling/anonymous-tuple-record] -- Callers pass a plain pair.
-    reconnect_backoff: tuple[float, float]
+    reconnect_backoff: _BackoffPair
     clock: Callable[[], datetime] | None
 
 
@@ -57,18 +59,16 @@ class Z2M(Commander):
         rooms: RoomResolver | None = None,
         command_timeout: float = 5.0,
         sync_timeout: float = 5.0,
-        reconnect_backoff: tuple[float, float] = (1.0, 30.0),
+        reconnect_backoff: _BackoffPair = (1.0, 30.0),
         transport: Transport | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self.base_topic = base_topic.rstrip("/")
-        self.client_id = (
-            client_id if client_id is not None else f"z2mify-{secrets.token_hex(4)}"
-        )
+        self.client_id = _client_id(client_id)
         self.ready_timeout = ready_timeout
         self._command_timeout = command_timeout
         self._sync_timeout = sync_timeout
-        self._backoff = reconnect_backoff
+        self._backoff = _ReconnectBackoff(*reconnect_backoff)
         if transport is None:
             address = BrokerAddress.parse(url).with_credentials(
                 username=username, password=password
@@ -138,7 +138,7 @@ class Z2M(Commander):
                 await self._loaded.wait()
         except TimeoutError:
             raise NotReady(
-                f"Zigbee2MQTT did not publish {self.base_topic}/bridge/devices "
+                f"Zigbee2MQTT did not publish {self.base_topic}/{BridgeTopic.DEVICES} "
                 f"within {self.ready_timeout:g} s; check base_topic"
             ) from None
         try:
@@ -252,7 +252,7 @@ class Z2M(Commander):
         await session.publish(topic, json.dumps(payload).encode())
 
     async def _run(self) -> None:
-        delay, max_delay = self._backoff
+        delay = self._backoff.initial_seconds
         first = self._first_session
         assert first is not None
         while True:
@@ -262,7 +262,7 @@ class Z2M(Commander):
                     await session.subscribe(f"{self.base_topic}/#")
                     await session.subscribe(self._sync_topic)
                     was_up = True
-                    delay = self._backoff[0]
+                    delay = self._backoff.initial_seconds
                     await self._listen(session, first)
                 raise ConnectionFailed("The broker closed the connection")
             except Exception as error:
@@ -281,7 +281,7 @@ class Z2M(Commander):
                 else:
                     logger.debug("Reconnect failed: %s", error)
             await asyncio.sleep(delay)
-            delay = min(delay * 2, max_delay)
+            delay = min(delay * 2, self._backoff.maximum_seconds)
 
     async def _listen(self, session: Session, first: asyncio.Future[None]) -> None:
         self._replay_marker = secrets.token_bytes(16)
@@ -359,6 +359,15 @@ class Z2M(Commander):
     def _publish(self, events: list[AnyEvent]) -> None:
         if events:
             self._bus.publish(events)
+
+
+class _ReconnectBackoff(NamedTuple):
+    initial_seconds: float
+    maximum_seconds: float
+
+
+def _client_id(requested: str | None) -> str:
+    return requested if requested is not None else f"z2mify-{secrets.token_hex(4)}"
 
 
 class _SyncPoint:

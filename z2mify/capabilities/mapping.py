@@ -1,7 +1,7 @@
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Annotated
 
-from pydantic import Field, JsonValue
+from pydantic import BaseModel, Field, JsonValue
 
 from z2mify.capabilities.capability import Capability, RawFeature
 from z2mify.capabilities.controls import (
@@ -193,11 +193,37 @@ _BINARY_SENSORS: Mapping[str, type[_BinarySensors]] = {
     "presence": Presence,
     "contact": Contact,
 }
-_POWER_FEATURES = ("power", "energy", "voltage", "current")
 _COLOR_MODES: Mapping[str, ColorMode] = {
     "color_xy": ColorMode.XY,
     "color_hs": ColorMode.HS,
 }
+
+
+class _PowerFeatures(BaseModel, frozen=True):
+    power: NumericExpose | None = None
+    energy: NumericExpose | None = None
+    voltage: NumericExpose | None = None
+    current: NumericExpose | None = None
+
+
+class _NumericControls(BaseModel, frozen=True):
+    position: NumericExpose | None = None
+    tilt: NumericExpose | None = None
+    speed: NumericExpose | None = None
+    local_temperature: NumericExpose | None = None
+    occupied_heating_setpoint: NumericExpose | None = None
+    current_heating_setpoint: NumericExpose | None = None
+    occupied_cooling_setpoint: NumericExpose | None = None
+
+
+class _ModeControls(BaseModel, frozen=True):
+    state: EnumExpose | None = None
+    mode: EnumExpose | None = None
+    fan_mode: EnumExpose | None = None
+    lock_state: EnumExpose | None = None
+    system_mode: EnumExpose | None = None
+    running_state: EnumExpose | None = None
+    preset: EnumExpose | None = None
 
 
 class _Builder:
@@ -223,7 +249,9 @@ class _Builder:
                 key=str(), name="illuminance" | "illuminance_lux" as name
             ):
                 self.illuminance.setdefault(expose.endpoint, {})[name] = expose
-            case NumericExpose(key=str(), name=str(name)) if name in _POWER_FEATURES:
+            case NumericExpose(key=str(), name=str(name)) if (
+                name in _PowerFeatures.model_fields
+            ):
                 self.power.setdefault(expose.endpoint, {})[name] = expose
             case BinaryExpose(key=str(key), name=str(name)) if name in _BINARY_SENSORS:
                 self.capabilities.append(
@@ -252,18 +280,18 @@ class _Builder:
             if lux_before_z2m_2_0 is not None and "illuminance" in found:
                 self.raw.append(_raw_feature(found["illuminance"]))
         for endpoint, found in self.power.items():
-            measures_power = "power" in found or "energy" in found
-            if not measures_power:
+            meter = _PowerFeatures.model_validate(found)
+            if meter.power is None and meter.energy is None:
                 self.raw.extend(_raw_feature(e) for e in found.values())
                 continue
             self.capabilities.append(
                 PowerMeter(
                     endpoint=endpoint,
                     access=_union_access(found.values()),
-                    power_key=key_of(found.get("power")),
-                    energy_key=key_of(found.get("energy")),
-                    voltage_key=key_of(found.get("voltage")),
-                    current_key=key_of(found.get("current")),
+                    power_key=key_of(meter.power),
+                    energy_key=key_of(meter.energy),
+                    voltage_key=key_of(meter.voltage),
+                    current_key=key_of(meter.current),
                 )
             )
         return self.capabilities, self.raw
@@ -338,40 +366,50 @@ class _Builder:
 def _control(
     kind: ExposeType, endpoint: str | None, features: Sequence[ControlField]
 ) -> Climate | Cover | Fan | Lock:
-    numbers = {e.name: e for e in features if isinstance(e, NumericExpose)}
-    modes = {e.name: e for e in features if isinstance(e, EnumExpose)}
-    states = {e.name: e for e in features if isinstance(e, BinaryExpose)}
+    numeric: dict[str, NumericExpose] = {}
+    enumerated: dict[str, EnumExpose] = {}
+    state: BinaryExpose | None = None
+    for feature in features:
+        match feature:
+            case NumericExpose(name=str(name)):
+                numeric[name] = feature
+            case EnumExpose(name=str(name)):
+                enumerated[name] = feature
+            case BinaryExpose(name="state"):
+                state = feature
+    numbers = _NumericControls.model_validate(numeric)
+    modes = _ModeControls.model_validate(enumerated)
     match kind:
         case ExposeType.COVER:
             return Cover(
                 endpoint=endpoint,
-                state_expose=modes.get("state") or states.get("state"),
-                position_expose=numbers.get("position"),
-                tilt_expose=numbers.get("tilt"),
+                state_expose=modes.state or state,
+                position_expose=numbers.position,
+                tilt_expose=numbers.tilt,
             )
         case ExposeType.FAN:
             return Fan(
                 endpoint=endpoint,
-                state_expose=states.get("state"),
-                mode_expose=modes.get("mode") or modes.get("fan_mode"),
-                speed_expose=numbers.get("speed"),
+                state_expose=state,
+                mode_expose=modes.mode or modes.fan_mode,
+                speed_expose=numbers.speed,
             )
         case ExposeType.LOCK:
             return Lock(
                 endpoint=endpoint,
-                state_expose=states.get("state"),
-                lock_state_expose=modes.get("lock_state"),
+                state_expose=state,
+                lock_state_expose=modes.lock_state,
             )
     return Climate(
         endpoint=endpoint,
-        local_sensor=numbers.get("local_temperature"),
-        heating_setpoint=numbers.get("occupied_heating_setpoint")
-        or numbers.get("current_heating_setpoint"),
-        cooling_setpoint=numbers.get("occupied_cooling_setpoint"),
-        mode_expose=modes.get("system_mode"),
-        running_state_expose=modes.get("running_state"),
-        preset_expose=modes.get("preset"),
-        fan_mode_expose=modes.get("fan_mode"),
+        local_sensor=numbers.local_temperature,
+        heating_setpoint=numbers.occupied_heating_setpoint
+        or numbers.current_heating_setpoint,
+        cooling_setpoint=numbers.occupied_cooling_setpoint,
+        mode_expose=modes.system_mode,
+        running_state_expose=modes.running_state,
+        preset_expose=modes.preset,
+        fan_mode_expose=modes.fan_mode,
     )
 
 

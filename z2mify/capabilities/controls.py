@@ -186,7 +186,9 @@ class Cover(_EndpointControl):
     async def set_tilt(self, tilt: float, *, confirm: bool = False) -> None:
         await self._write(self.tilt_expose, tilt, confirm=confirm)
 
-    async def _move(self, command: str, *, confirm: bool) -> None:
+    async def _move(
+        self, command: Literal["OPEN", "CLOSE", "STOP"], *, confirm: bool
+    ) -> None:
         state = self.state_expose
         if isinstance(state, BinaryExpose):
             if command == "STOP":

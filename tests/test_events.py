@@ -224,6 +224,10 @@ async def test_partial_reports_keep_the_original_value_time() -> None:
         assert report.value_updated_at(Occupancy) == AT
         assert report.value_updated_at(Illuminance) == later
         assert report.value_updated_at(Battery) is None
+        restored = StateReported.model_validate_json(report.model_dump_json())
+        assert restored.device.get(Occupancy).updated_at == AT
+        assert restored.device.get(Illuminance).updated_at == later
+        assert restored.device.state == report.device_state
 
 
 @pytest.mark.parametrize(

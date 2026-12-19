@@ -470,6 +470,7 @@ def test_keeps_known_devices_while_their_entry_is_malformed(
     assert registry.apply_devices(broken, AT) == []
     assert registry.device(KLIMA) is klima
     assert registry.apply_devices(bridge_devices, AT) == []
+    assert registry.device(KLIMA) is klima
     assert registry.device(KLIMA).has(Temperature)
 
 

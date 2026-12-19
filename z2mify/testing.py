@@ -14,7 +14,7 @@ from typing import Any, NamedTuple, TypedDict, Unpack
 from z2mify.client import Z2M, ClientOptions
 from z2mify.errors import ConnectionFailed
 from z2mify.exposes import Access, keyed, parse_exposes
-from z2mify.live import Payload
+from z2mify.live import BridgeTopic, Payload
 from z2mify.transport import Message, Session, Transport
 
 _READ = int(Access.PUBLISHED)
@@ -269,7 +269,9 @@ class FakeZ2M(Transport):
 
     def _publish_bridge_state(self, *, online: bool) -> None:
         payload = {"state": "online" if online else "offline"}
-        self.publish(f"{self.base_topic}/bridge/state", _encode(payload), retain=True)
+        self.publish(
+            f"{self.base_topic}/{BridgeTopic.STATE}", _encode(payload), retain=True
+        )
 
     def _publish_devices(self) -> None:
         self._action_keys = {
@@ -279,13 +281,17 @@ class FakeZ2M(Transport):
         }
         if self._publish_registry:
             self.publish(
-                f"{self.base_topic}/bridge/devices", _encode(self._devices), retain=True
+                f"{self.base_topic}/{BridgeTopic.DEVICES}",
+                _encode(self._devices),
+                retain=True,
             )
 
     def _publish_groups(self) -> None:
         if self._publish_registry:
             self.publish(
-                f"{self.base_topic}/bridge/groups", _encode(self._groups), retain=True
+                f"{self.base_topic}/{BridgeTopic.GROUPS}",
+                _encode(self._groups),
+                retain=True,
             )
 
 
