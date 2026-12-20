@@ -26,9 +26,12 @@ All notable changes to this project are documented here. The format follows
     arguments, so a misspelled option is reported and editors complete them.
   - `FakeZ2M.state()`, `RecordedCommand.payload` and the expose builders return
     JSON objects. `FakeZ2M` also accepts read-only mappings as input.
-- Development checks use Smelt 0.28.0. They cover untyped dictionaries,
+- Development checks use Smelt 0.29.0. They cover untyped dictionaries,
   hidden keyword arguments, unpacked generators, real-time waits in tests,
   parallel mappings, repeated string dispatch and complex boolean conditions.
+  In tests they also cover unbounded polling loops, bundled exception cases,
+  unnamed or redundant parametrized cases and assertions that hide the compared
+  values.
 
 ### Fixed
 

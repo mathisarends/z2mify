@@ -516,6 +516,6 @@ def test_devices_dump_to_json(registry: Registry) -> None:
         "color": None,
     }
     assert dumped["available"] is None
-    assert any(r["feature"] == "effect" for r in dumped["raw_features"])
+    assert "effect" in [r["feature"] for r in dumped["raw_features"]]
     assert isinstance(registry.device(KLIMA).raw_features[0], RawFeature)
     assert registry.device(KLIMA).temperature.type is CapabilityType.TEMPERATURE

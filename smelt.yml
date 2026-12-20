@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.28.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.29.0/smelt.schema.json
 version: 4
 
 project:
@@ -190,7 +190,7 @@ rules:
   tests/echoed-expectation: error
   tests/stubbed-subject: error
   tests/missing-mock-spec: error
-  tests/unbounded-wait: error
+  tests/unbounded-wait: {severity: error, polling_loops: true}
   tests/real-time-wait: error
   tests/elapsed-time-assertion: error
   tests/missing-await-assertion: error
@@ -198,8 +198,12 @@ rules:
   tests/missing-skip-reason: error
   tests/fixture-shadowing: error
   tests/duplicate-test-double: error
-  tests/parameter-dependent-branch: error
-  tests/independent-case-loop: error
+  tests/parameter-dependent-branch: {severity: error, expected_values: true}
+  tests/independent-case-loop: {severity: error, exception_loops: true}
+  tests/bundled-exception-cases: error
+  tests/missing-case-id: {severity: error, max_string_length: 100}
+  tests/opaque-assertion: error
+  tests/redundant-parametrization: error
   tests/inline-cleanup: {repeated_cleanup: {}}
   complexity/excess-constructor-decisions: {severity: hint, max: 2}
   complexity/excess-constructor-parameters: hint
