@@ -14,6 +14,8 @@ from z2mify import (
     EnumExpose,
     Fan,
     Feature,
+    InvalidCommand,
+    InvalidEventFilter,
     RawFeature,
     StateReported,
     Temperature,
@@ -42,7 +44,7 @@ async def test_features_cover_typed_and_raw_properties(
         effect = device.feature("effect")
         assert isinstance(effect.expose, EnumExpose)
         assert "blink" in effect.expose.values
-        with pytest.raises(ValueError, match="confirmation"):
+        with pytest.raises(InvalidCommand, match="confirmation"):
             await effect.set("blink", confirm=True)
         await effect.set("blink")
         brightness = device.features["brightness"]
@@ -153,7 +155,7 @@ async def test_invalid_numeric_feature_writes_never_publish(value: Any) -> None:
     fake = FakeZ2M()
     fake.add_device("test", exposes=[{**numeric("level", access=3), "value_step": 0.5}])
     async with fake.client() as client:
-        with pytest.raises(ValueError, match="level"):
+        with pytest.raises(InvalidCommand, match="level"):
             await client.device("test").feature("level").set(value)
     assert fake.commands == []
 
@@ -183,7 +185,7 @@ async def test_feature_filters_reports_and_preserves_snapshots() -> None:
         await fake.report("a/device", {"other": 2})
         await fake.report("a/device", {"co2": 450})
         await fake.report("a/device", {"co2": None})
-        with pytest.raises(ValueError, match="StateReported"):
+        with pytest.raises(InvalidEventFilter, match="StateReported"):
             client.events(AvailabilityChanged, feature="co2")
     assert [event async for event in stream] == seen
     assert [e.payload for e in seen if isinstance(e, StateReported)] == [

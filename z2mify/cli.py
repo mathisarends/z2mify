@@ -9,16 +9,15 @@ from typing import Any
 from pydantic import BaseModel
 
 from z2mify.capabilities import Capability, NumericSensor
-from z2mify.client import Z2M
+from z2mify.client import Z2M, Timing
 from z2mify.device import Device
 from z2mify.errors import Z2MError
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    client = Z2M(
-        args.url, base_topic=args.base_topic, ready_timeout_seconds=args.timeout
-    )
+    timing = Timing(ready_timeout_seconds=args.timeout)
+    client = Z2M(args.url, base_topic=args.base_topic, timing=timing)
     try:
         output = _run(_devices(client, as_json=args.json, include_all=args.all))
     except Z2MError as error:
@@ -48,9 +47,7 @@ async def _devices(client: Z2M, *, as_json: bool, include_all: bool) -> str:
 
 def _describe(device: Device) -> str:
     flags = [
-        {True: "online", False: "offline", None: "availability unknown"}[
-            device.available
-        ],
+        _availability(device),
         device.room and f"room {device.room}",
         not device.usable and "not usable",
     ]
@@ -61,6 +58,16 @@ def _describe(device: Device) -> str:
     if device.raw_features:
         lines.append(f"  raw: {', '.join(r.name for r in device.raw_features)}")
     return "\n".join(lines)
+
+
+def _availability(device: Device) -> str:
+    match device.available:
+        case True:
+            return "online"
+        case False:
+            return "offline"
+        case None:
+            return "availability unknown"
 
 
 def _value(capability: Capability) -> str:

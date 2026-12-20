@@ -3,7 +3,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, JsonValue, PrivateAttr, computed_field
 
-from z2mify.errors import CapabilityNotSupported
+from z2mify.errors import CapabilityNotSupported, InvalidCommand
 from z2mify.exposes import (
     CompositeExpose,
     Expose,
@@ -72,13 +72,15 @@ class Feature(BaseModel):
         validate_write(expose, value)
         match expose:
             case NumericExpose(presets=()) if isinstance(value, str):
-                raise ValueError(f"{self.key!r} expects a number")
+                raise InvalidCommand(f"{self.key!r} expects a number")
             case CompositeExpose() if not isinstance(value, dict):
-                raise ValueError(f"{self.key!r} expects an object")
+                raise InvalidCommand(f"{self.key!r} expects an object")
             case ListExpose() if not isinstance(value, list):
-                raise ValueError(f"{self.key!r} expects a list")
+                raise InvalidCommand(f"{self.key!r} expects a list")
         if confirm and not expose.published:
-            raise ValueError(f"{self.key!r} does not publish state for confirmation")
+            raise InvalidCommand(
+                f"{self.key!r} does not publish state for confirmation"
+            )
         payload = {self.key: value}
         expect = {self.key: expect_reported(value, expose)}
         await self._live.send(payload, expect=expect, confirm=confirm)

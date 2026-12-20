@@ -10,6 +10,7 @@ from collections.abc import (
 from datetime import datetime
 from enum import StrEnum
 from functools import cached_property
+from itertools import chain
 from typing import Annotated, overload
 
 from pydantic import (
@@ -56,7 +57,7 @@ from z2mify.capabilities import (
     WaterLeak,
     find_default,
 )
-from z2mify.errors import CapabilityNotSupported
+from z2mify.errors import CapabilityNotSupported, InvalidCommand
 from z2mify.exposes import Expose, keyed, validate_write
 from z2mify.features import Feature
 from z2mify.live import LiveEntity, expect_reported
@@ -156,7 +157,7 @@ class _Controllable(BaseModel):
         unadvertised = [key for key in payload if key not in self._exposes]
         keys = reported or unadvertised
         if confirm and not keys:
-            raise ValueError(
+            raise InvalidCommand(
                 f"{self.name!r} does not report {sorted(payload)} for confirmation"
             )
         expect = {k: expect_reported(payload[k], self._exposes.get(k)) for k in keys}
@@ -372,7 +373,8 @@ class Device(_Controllable):
 
     @cached_property
     def _exposes(self) -> dict[str, Expose]:
-        return {e.key: e for root in self.exposes for e in keyed(root) if e.key}
+        exposes = chain.from_iterable(map(keyed, self.exposes))
+        return {e.key: e for e in exposes if e.key}
 
     def _all_capabilities(self) -> Iterable[Capability]:
         yield from self.capabilities

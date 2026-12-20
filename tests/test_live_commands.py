@@ -8,6 +8,7 @@ from z2mify import (
     CapabilityNotWritable,
     CommandTimeout,
     ConnectionFailed,
+    InvalidCommand,
     Switch,
     Z2MError,
 )
@@ -143,7 +144,7 @@ async def test_invalid_light_input_publishes_nothing(
     fake: FakeZ2M, options: dict[str, Any], message: str
 ) -> None:
     async with fake.client() as z2m:
-        with pytest.raises(ValueError, match=message):
+        with pytest.raises(InvalidCommand, match=message):
             await z2m.device(LAMP).light.turn_on(**options)
     assert fake.commands == []
 
@@ -151,7 +152,7 @@ async def test_invalid_light_input_publishes_nothing(
 async def test_lights_without_features_reject_them(fake: FakeZ2M) -> None:
     async with fake.client() as z2m:
         reader = z2m.device("wohnzimmer/leselampe").light
-        with pytest.raises(ValueError, match="colour"):
+        with pytest.raises(InvalidCommand, match="colour"):
             await reader.turn_on(color="#ffffff")
     assert fake.commands == []
 
@@ -163,7 +164,7 @@ async def test_groups_share_light_controls(fake: FakeZ2M) -> None:
 
         assert group.light.is_on is True
         assert z2m.device(LAMP).light.brightness == 1.0
-        with pytest.raises(ValueError, match="color_temp"):
+        with pytest.raises(InvalidCommand, match="color_temp"):
             await group.light.turn_on(color_temp=7000)
         await group.light.turn_off()
 
@@ -278,7 +279,7 @@ async def test_raw_set_confirms_unadvertised_keys_on_their_own(fake: FakeZ2M) ->
 async def test_write_only_commands_cannot_be_confirmed(fake: FakeZ2M) -> None:
     async with fake.client() as client:
         lamp = client.device(LAMP)
-        with pytest.raises(ValueError, match="effect"):
+        with pytest.raises(InvalidCommand, match="effect"):
             await lamp.set({"effect": "blink"}, confirm=True)
         assert fake.commands == []
         await lamp.set({"effect": "blink"})
@@ -290,7 +291,7 @@ async def test_raw_set_validates_known_keys(fake: FakeZ2M) -> None:
         presence = z2m.device(PRESENCE)
         await presence.set({"fading_time": 30, "unknown_key": "passes"}, confirm=True)
 
-        with pytest.raises(ValueError, match="fading_time"):
+        with pytest.raises(InvalidCommand, match="fading_time"):
             await presence.set({"fading_time": 1})
         with pytest.raises(CapabilityNotWritable, match="target_distance"):
             await presence.set({"target_distance": 1.0})

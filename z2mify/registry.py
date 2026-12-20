@@ -23,7 +23,7 @@ from z2mify.device import (
     GroupMember,
     normalize_ieee,
 )
-from z2mify.errors import DeviceNotFound
+from z2mify.errors import DeviceNotFound, MalformedPayload
 from z2mify.events import (
     Action,
     AnyEvent,
@@ -44,13 +44,13 @@ logger = logging.getLogger(__name__)
 _MAX_REPORTS_OF_UNKNOWN_NAMES = 1024
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _RegisteredDevice:
     device: Device
     entry: BridgeDevice
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class _PendingState:
     name: str
     payload: Payload
@@ -58,7 +58,7 @@ class _PendingState:
     retained: bool
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class _PendingAvailability:
     name: str
     available: bool
@@ -69,9 +69,11 @@ class _PendingAvailability:
 def _validate_state_numbers(value: object) -> None:
     match value:
         case float() if not isfinite(value):
-            raise ValueError("State contains a non-finite number")
+            raise MalformedPayload("State contains a non-finite number")
         case int() if abs(value) > float_info.max:
-            raise ValueError("State contains an integer outside the finite float range")
+            raise MalformedPayload(
+                "State contains an integer outside the finite float range"
+            )
         case dict():
             for entry in value.values():
                 _validate_state_numbers(entry)
@@ -190,7 +192,9 @@ class Registry:
         self, name: str, payload: object, at: datetime, *, retained: bool = False
     ) -> list[AnyEvent]:
         if not isinstance(payload, dict):
-            raise ValueError(f"Expected a JSON object, got {type(payload).__name__}")
+            raise MalformedPayload(
+                f"Expected a JSON object, got {type(payload).__name__}"
+            )
         _validate_state_numbers(payload)
         entity = self._by_name.get(name)
         if entity is None:
@@ -236,7 +240,7 @@ class Registry:
     ) -> list[AnyEvent]:
         available = parse_availability(payload)
         if available is None:
-            raise ValueError(f"Unknown availability payload {payload!r}")
+            raise MalformedPayload(f"Unknown availability payload {payload!r}")
         return self._set_availability(
             _PendingAvailability(
                 name=name, available=available, at=at, retained=retained
@@ -384,7 +388,7 @@ class Registry:
 
 def _entries(payload: object) -> list[object]:
     if not isinstance(payload, list):
-        raise ValueError(f"Expected a JSON list, got {type(payload).__name__}")
+        raise MalformedPayload(f"Expected a JSON list, got {type(payload).__name__}")
     return payload
 
 

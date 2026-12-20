@@ -10,6 +10,7 @@ from z2mify import (
     CapabilityNotWritable,
     Climate,
     ClimateState,
+    InvalidCommand,
     RawFeature,
     StateReported,
     Temperature,
@@ -159,13 +160,13 @@ async def test_thermostat_rejects_invalid_setpoints(
     climate_bridge: FakeZ2M, temperature: float
 ) -> None:
     async with climate_bridge.client() as client:
-        with pytest.raises(ValueError, match="occupied_heating_setpoint"):
+        with pytest.raises(InvalidCommand, match="occupied_heating_setpoint"):
             await client.device(THERMOSTAT).climate.set_temperature(temperature)
     assert climate_bridge.commands == []
 
 
 async def test_thermostat_rejects_unknown_mode(climate_bridge: FakeZ2M) -> None:
     async with climate_bridge.client() as client:
-        with pytest.raises(ValueError, match="system_mode"):
+        with pytest.raises(InvalidCommand, match="system_mode"):
             await client.device(THERMOSTAT).climate.set_mode("cool")
     assert climate_bridge.commands == []

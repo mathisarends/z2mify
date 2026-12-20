@@ -11,9 +11,10 @@ from collections.abc import (
 )
 from contextlib import asynccontextmanager
 from datetime import datetime
+from itertools import chain
 from typing import Any, NamedTuple
 
-from z2mify.client import Z2M
+from z2mify.client import Z2M, Timing
 from z2mify.errors import ConnectionFailed
 from z2mify.exposes import Access, keyed, parse_exposes
 from z2mify.live import BridgeTopic, Payload
@@ -68,12 +69,14 @@ class FakeZ2M(Transport):
         return Z2M(
             base_topic=self.base_topic,
             client_id=client_id,
-            ready_timeout_seconds=ready_timeout_seconds,
             rooms=rooms,
-            command_timeout_seconds=command_timeout_seconds,
-            sync_timeout_seconds=sync_timeout_seconds,
-            min_reconnect_delay_seconds=min_reconnect_delay_seconds,
-            max_reconnect_delay_seconds=max_reconnect_delay_seconds,
+            timing=Timing(
+                ready_timeout_seconds=ready_timeout_seconds,
+                command_timeout_seconds=command_timeout_seconds,
+                sync_timeout_seconds=sync_timeout_seconds,
+                min_reconnect_delay_seconds=min_reconnect_delay_seconds,
+                max_reconnect_delay_seconds=max_reconnect_delay_seconds,
+            ),
             transport=self,
             clock=clock,
         )
@@ -509,8 +512,7 @@ def _advertised_actions(device: Mapping[str, Any]) -> set[str]:
                 return set()
             return {
                 feature.key
-                for root in roots
-                for feature in keyed(root)
+                for feature in chain.from_iterable(map(keyed, roots))
                 if feature.name == "action" and feature.key is not None
             }
         case _:

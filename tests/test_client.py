@@ -14,6 +14,7 @@ from z2mify import (
     ConnectionFailed,
     ConnectionLost,
     ConnectionRestored,
+    Credentials,
     DeviceAdded,
     DeviceNotFound,
     NotReady,
@@ -616,7 +617,9 @@ async def test_commands_fail_while_disconnected(fake: FakeZ2M) -> None:
 
 def test_builds_an_mqtt_client_from_a_url() -> None:
     z2m = Z2M(
-        "mqtts://user:secret@broker.example:8884", password="override", client_id="me"
+        "mqtts://user:secret@broker.example:8884",
+        credentials=Credentials(password="override"),
+        client_id="me",
     )
 
     assert z2m.client_id == "me"

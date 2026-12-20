@@ -10,6 +10,7 @@ from z2mify import (
     CoverState,
     Fan,
     FanState,
+    InvalidCommand,
     Lock,
     LockState,
     RawFeature,
@@ -50,7 +51,7 @@ async def test_binary_and_enum_covers_use_distinct_endpoint_commands(
             await east.set_tilt(50)
         with pytest.raises(CapabilityNotWritable):
             await east.set_position(50)
-        with pytest.raises(ValueError, match="position_west"):
+        with pytest.raises(InvalidCommand, match="position_west"):
             await west.set_position(101)
     assert controls_bridge.commands == [
         (BLINDS, "set", {"state_west": "OPEN"}),
@@ -72,7 +73,7 @@ async def test_fan_does_not_control_a_switch_on_the_same_device(
         assert fan.value == FanState(is_on=True, mode="auto")
         assert device.switch.is_on is None
         await fan.off(confirm=True)
-        with pytest.raises(ValueError, match="fan_mode"):
+        with pytest.raises(InvalidCommand, match="fan_mode"):
             await fan.set_mode("turbo")
         with pytest.raises(CapabilityNotWritable):
             await fan.set_speed(3)
@@ -93,7 +94,7 @@ async def test_speed_only_fan_does_not_invent_an_on_off_key() -> None:
         assert fan.speed == 4
         with pytest.raises(CapabilityNotWritable):
             await fan.on()
-        with pytest.raises(ValueError, match="speed"):
+        with pytest.raises(InvalidCommand, match="speed"):
             await fan.set_speed(6)
     assert fake.commands == [(FAN, "set", {"speed": 4})]
 
