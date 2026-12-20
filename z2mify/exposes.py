@@ -16,7 +16,7 @@ from pydantic import (
     ValidationError,
 )
 
-from z2mify.errors import CapabilityNotWritable
+from z2mify.errors import CapabilityNotWritable, InvalidCommand
 
 
 class Access(IntFlag):
@@ -215,11 +215,13 @@ def validate_write(expose: Expose, value: JsonValue) -> None:
         case BinaryExpose(value_on=on, value_off=off, value_toggle=toggle):
             allowed = [v for v in (on, off, toggle) if v is not None]
             if not any(same_json_value(value, v) for v in allowed):
-                raise ValueError(f"{expose.key!r} accepts {allowed}, got {value!r}")
+                raise InvalidCommand(f"{expose.key!r} accepts {allowed}, got {value!r}")
         case EnumExpose(values=values) if values and value not in values:
-            raise ValueError(f"{expose.key!r} accepts {list(values)}, got {value!r}")
+            raise InvalidCommand(
+                f"{expose.key!r} accepts {list(values)}, got {value!r}"
+            )
         case TextExpose() if not isinstance(value, str):
-            raise ValueError(f"{expose.key!r} expects text, got {value!r}")
+            raise InvalidCommand(f"{expose.key!r} expects text, got {value!r}")
 
 
 def _salvage(
@@ -257,22 +259,26 @@ def _features_of(expose: Expose) -> tuple[Expose, ...]:
 def _validate_numeric(expose: NumericExpose, value: JsonValue) -> None:
     if isinstance(value, str):
         if expose.presets and value not in {p.name for p in expose.presets}:
-            raise ValueError(
+            raise InvalidCommand(
                 f"{expose.key!r} presets are {[p.name for p in expose.presets]}, "
                 f"got {value!r}"
             )
         return
     if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError(f"{expose.key!r} expects a number, got {value!r}")
+        raise InvalidCommand(f"{expose.key!r} expects a number, got {value!r}")
     if isinstance(value, float) and not isfinite(value):
-        raise ValueError(f"{expose.key!r} expects a finite number")
+        raise InvalidCommand(f"{expose.key!r} expects a finite number")
     low, high = expose.value_min, expose.value_max
     if (low is not None and value < low) or (high is not None and value > high):
-        raise ValueError(f"{expose.key!r} must be within [{low}, {high}], got {value}")
+        raise InvalidCommand(
+            f"{expose.key!r} must be within [{low}, {high}], got {value}"
+        )
     step = expose.value_step
     if step is not None and step > 0:
         steps = (value - (low if low is not None else 0)) / step
         if not isfinite(steps) or not isclose(
             steps, round(steps), rel_tol=0, abs_tol=1e-8
         ):
-            raise ValueError(f"{expose.key!r} requires steps of {step}, got {value}")
+            raise InvalidCommand(
+                f"{expose.key!r} requires steps of {step}, got {value}"
+            )

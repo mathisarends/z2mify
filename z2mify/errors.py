@@ -22,6 +22,22 @@ class CapabilityNotWritable(Z2MError):
     pass
 
 
+class InvalidCommand(Z2MError, ValueError):
+    pass
+
+
+class InvalidEventFilter(Z2MError, ValueError):
+    pass
+
+
+class InvalidBrokerUrl(Z2MError, ValueError):
+    pass
+
+
+class MalformedPayload(Z2MError, ValueError):
+    pass
+
+
 class CommandTimeout(Z2MError, TimeoutError):
     pass
 

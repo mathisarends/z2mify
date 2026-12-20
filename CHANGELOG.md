@@ -6,6 +6,54 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking
+
+- `Z2M()` takes its timeouts and reconnect delays as one `Timing` and the login as
+  `Credentials`. The old keyword arguments raise `TypeError`. Names, units and
+  defaults of the values stay the same, and `FakeZ2M.client()` is unchanged.
+
+  ```python
+  # before
+  Z2M(
+      "mqtt://homeserver",
+      username="z2mify",
+      password=password,
+      ready_timeout_seconds=None,
+      command_timeout_seconds=10,
+      sync_timeout_seconds=5,
+      min_reconnect_delay_seconds=1,
+      max_reconnect_delay_seconds=60,
+  )
+
+  # after
+  from z2mify import Credentials, Timing
+
+  Z2M(
+      "mqtt://homeserver",
+      credentials=Credentials(username="z2mify", password=password),
+      timing=Timing(
+          ready_timeout_seconds=None,
+          command_timeout_seconds=10,
+          sync_timeout_seconds=5,
+          min_reconnect_delay_seconds=1,
+          max_reconnect_delay_seconds=60,
+      ),
+  )
+  ```
+
+  `Credentials` still overrides the username or password in the URL, each on its
+  own.
+
+- Invalid input raises a `Z2MError` that names the failure. `except ValueError`
+  keeps working, because each class is also a `ValueError`, but an
+  `except Z2MError` placed before it now catches these errors:
+
+  | Before | After | Raised for |
+  | --- | --- | --- |
+  | `ValueError` | `InvalidCommand` | a value the device doesn't accept, or a `confirm=True` it can't confirm |
+  | `ValueError` | `InvalidEventFilter` | `feature=` together with events that have no property |
+  | `ValueError` | `InvalidBrokerUrl` | a broker URL without a host, with an unknown scheme or an invalid port |
+
 ## [0.9.0] - 2026-12-20
 
 ### Added

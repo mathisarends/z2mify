@@ -44,6 +44,7 @@ from z2mify.capabilities import (
     PowerReading,
 )
 from z2mify.device import Device, DeviceState, Group, identifies
+from z2mify.errors import InvalidEventFilter
 from z2mify.live import LiveEntity
 
 logger = logging.getLogger(__name__)
@@ -334,7 +335,7 @@ type GroupLookup = Callable[[str], Group | None]
 _SINGLE_PROPERTY_EVENTS = (StateReported, ValueChanged, Action)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class EventFilter:
     capabilities: tuple[type[Capability], ...] = ()
     events: tuple[type[Event], ...] = ()
@@ -374,7 +375,7 @@ class EventFilter:
                 issubclass(kind, tuple(events)) for kind in _SINGLE_PROPERTY_EVENTS
             ):
                 names = ", ".join(kind.__name__ for kind in _SINGLE_PROPERTY_EVENTS)
-                raise ValueError(f"feature= selects {names} events only")
+                raise InvalidEventFilter(f"feature= selects {names} events only")
         return cls(
             capabilities=tuple(capabilities),
             events=tuple(events),

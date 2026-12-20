@@ -6,11 +6,13 @@ from pydantic import BaseModel, ConfigDict, JsonValue, computed_field
 
 from z2mify.capabilities.capability import Capability, CapabilityType
 from z2mify.capabilities.values import is_number, is_on
+from z2mify.errors import InvalidCommand
 from z2mify.live import Expectation, expect_value
 
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 _DEVICE_ROUNDING_TOLERANCE = 2
 _XY_TOLERANCE = 0.0002
+_KELVIN_TIMES_MIRED = 1_000_000
 
 
 class ColorMode(StrEnum):
@@ -88,7 +90,7 @@ class Light(Capability):
     @property
     def color_temp(self) -> int | None:
         raw = self._raw(self.color_temp_key)
-        return round(1_000_000 / raw) if is_number(raw) and raw > 0 else None
+        return _swap_kelvin_and_mired(raw) if is_number(raw) and raw > 0 else None
 
     @property
     def kelvin_range(self) -> ValueRange | None:
@@ -96,7 +98,8 @@ class Light(Capability):
             return None
         low, high = self.color_temp_range
         return ValueRange(
-            low=round(1_000_000 / high), high=round(1_000_000 / max(low, 1))
+            low=_swap_kelvin_and_mired(high),
+            high=_swap_kelvin_and_mired(max(low, 1)),
         )
 
     async def turn_on(
@@ -146,37 +149,43 @@ class Light(Capability):
 
     def _brightness_payload(self, brightness: float) -> tuple[str, int]:
         if self.brightness_key is None or self.brightness_range is None:
-            raise ValueError(f"{self.name} has no adjustable brightness")
+            raise InvalidCommand(f"{self.name} has no adjustable brightness")
         if not 0.0 <= brightness <= 1.0:
-            raise ValueError(f"brightness must be within [0.0, 1.0], got {brightness}")
+            raise InvalidCommand(
+                f"brightness must be within [0.0, 1.0], got {brightness}"
+            )
         low, high = self.brightness_range
         return self.brightness_key, round(low + brightness * (high - low))
 
     def _color_temp_payload(self, kelvin: int) -> tuple[str, int]:
         if self.color_temp_key is None:
-            raise ValueError(f"{self.name} has no adjustable colour temperature")
+            raise InvalidCommand(f"{self.name} has no adjustable colour temperature")
         if kelvin <= 0:
-            raise ValueError(f"color_temp must be positive Kelvin, got {kelvin}")
-        mired = round(1_000_000 / kelvin)
+            raise InvalidCommand(f"color_temp must be positive Kelvin, got {kelvin}")
+        mired = _swap_kelvin_and_mired(kelvin)
         if self.color_temp_range is not None:
             low, high = self.color_temp_range
             if not low <= mired <= high:
-                raise ValueError(
+                raise InvalidCommand(
                     f"color_temp must be within {self.kelvin_range} K, got {kelvin} K"
                 )
         return self.color_temp_key, mired
 
     def _color_payload(self, color: ColorValue) -> tuple[str, JsonValue]:
         if self.color_key is None:
-            raise ValueError(f"{self.name} has no adjustable colour")
+            raise InvalidCommand(f"{self.name} has no adjustable colour")
         if isinstance(color, str):
             if not _HEX_COLOR.fullmatch(color):
-                raise ValueError(f"color must look like '#rrggbb', got {color!r}")
+                raise InvalidCommand(f"color must look like '#rrggbb', got {color!r}")
             return self.color_key, {"hex": color}
         x, y = color
         if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
-            raise ValueError(f"CIE x/y must be within [0.0, 1.0], got {color}")
+            raise InvalidCommand(f"CIE x/y must be within [0.0, 1.0], got {color}")
         return self.color_key, {"x": x, "y": y}
+
+
+def _swap_kelvin_and_mired(color_temp: float) -> int:
+    return round(_KELVIN_TIMES_MIRED / color_temp)
 
 
 def _near(wanted: int) -> Expectation:
@@ -227,5 +236,5 @@ def _add_transition(payload: dict[str, JsonValue], transition: float | None) -> 
     if transition is None:
         return
     if transition < 0:
-        raise ValueError(f"transition must not be negative, got {transition}")
+        raise InvalidCommand(f"transition must not be negative, got {transition}")
     payload["transition"] = transition

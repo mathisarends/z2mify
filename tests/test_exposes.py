@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 
-from z2mify import CapabilityNotWritable
+from z2mify import CapabilityNotWritable, InvalidCommand
 from z2mify.exposes import (
     BinaryExpose,
     CompositeExpose,
@@ -183,7 +183,7 @@ def test_accepts_numbers_in_range_and_presets(value: Any) -> None:
 
 @pytest.mark.parametrize("value", [-1, 255, True, None, [1]])
 def test_rejects_numbers_out_of_range(value: Any) -> None:
-    with pytest.raises(ValueError, match="brightness"):
+    with pytest.raises(InvalidCommand, match="brightness"):
         validate_write(_numeric(), value)
 
 
@@ -191,7 +191,7 @@ def test_checks_declared_presets() -> None:
     expose = _numeric(presets=(Preset(name="warmest", value=500),))
 
     assert validate_write(expose, "warmest") is None  # type: ignore[func-returns-value]  # a valid write returns without raising
-    with pytest.raises(ValueError, match="presets"):
+    with pytest.raises(InvalidCommand, match="presets"):
         validate_write(expose, "coolest")
 
 
@@ -210,9 +210,9 @@ def test_validates_binary_enum_and_text_values() -> None:
     validate_write(binary, "TOGGLE")
     validate_write(enum, "b")
     validate_write(text, "hi")
-    with pytest.raises(ValueError):
+    with pytest.raises(InvalidCommand):
         validate_write(binary, "on")
-    with pytest.raises(ValueError):
+    with pytest.raises(InvalidCommand):
         validate_write(enum, "c")
-    with pytest.raises(ValueError):
+    with pytest.raises(InvalidCommand):
         validate_write(text, 1)

@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Any, get_args
 
 from z2mify.device import Device, DeviceCollection, Group
+from z2mify.errors import MalformedPayload
 from z2mify.events import AnyEvent, BridgeStateChanged, MessageSkipped
 from z2mify.live import BridgeTopic, Command, Commander, parse_availability
 from z2mify.registry import Registry
@@ -122,7 +123,7 @@ class Decoder:
     def _set_bridge_state(self, payload: object, at: datetime) -> list[AnyEvent]:
         online = parse_availability(payload)
         if online is None:
-            raise ValueError(f"Unknown bridge state {payload!r}")
+            raise MalformedPayload(f"Unknown bridge state {payload!r}")
         if online == self._bridge_online:
             return []
         self._bridge_online = online

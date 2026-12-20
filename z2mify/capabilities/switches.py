@@ -37,10 +37,9 @@ class Switch(Capability):
     async def toggle(self, *, confirm: bool = False) -> None:
         if self.value_toggle is not None and not confirm:
             await self._send(self.value_toggle, confirm=False)
-            return
-        await self._send(
-            self.value_off if self.is_on else self.value_on, confirm=confirm
-        )
+        else:
+            wanted = self.value_off if self.is_on else self.value_on
+            await self._send(wanted, confirm=confirm)
 
     async def _send(self, wanted: JsonValue, *, confirm: bool) -> None:
         key = self._require_writable(self.key, self.access)

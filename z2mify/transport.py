@@ -8,13 +8,13 @@ from urllib.parse import unquote, urlsplit
 
 import aiomqtt
 
-from z2mify.errors import ConnectionFailed
+from z2mify.errors import ConnectionFailed, InvalidBrokerUrl
 
 _DEFAULT_PORTS = {"mqtt": 1883, "tcp": 1883, "mqtts": 8883, "ssl": 8883}
 _TLS_SCHEMES = {"mqtts", "ssl"}
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Message:
     topic: str
     payload: bytes
@@ -45,7 +45,7 @@ class Transport(ABC):
         """Open a session; raises `ConnectionFailed` when the broker is unreachable."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BrokerAddress:
     host: str
     port: int
@@ -60,13 +60,13 @@ class BrokerAddress:
         parts = urlsplit(url)
         scheme = parts.scheme.lower()
         if scheme not in _DEFAULT_PORTS:
-            raise ValueError(f"Unsupported broker URL scheme {parts.scheme!r}")
+            raise InvalidBrokerUrl(f"Unsupported broker URL scheme {parts.scheme!r}")
         if not parts.hostname:
-            raise ValueError("The broker URL has no host")
+            raise InvalidBrokerUrl("The broker URL has no host")
         try:
             port = parts.port
         except ValueError:
-            raise ValueError(
+            raise InvalidBrokerUrl(
                 "The broker URL has no valid port; percent-encode special "
                 "characters in the credentials"
             ) from None

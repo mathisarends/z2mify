@@ -1,7 +1,7 @@
 import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Literal, Self
@@ -32,11 +32,24 @@ class BridgeTopic(StrEnum):
     STATE = "bridge/state"
 
 
-@dataclass(eq=False)
 class _Confirmation:
-    expect: Mapping[str, Expectation]
-    future: asyncio.Future[None]
-    reported: set[str] = field(default_factory=set)
+    def __init__(self, expect: Mapping[str, Expectation]) -> None:
+        self._expect = expect
+        self._reported: set[str] = set()
+        self._confirmed = asyncio.Event()
+
+    async def wait(self) -> None:
+        await self._confirmed.wait()
+
+    def observe(
+        self, payload: Mapping[str, JsonValue], current: Callable[[str], JsonValue]
+    ) -> None:
+        self._reported.update(self._expect.keys() & payload.keys())
+        if all(
+            key in self._reported and check(current(key))
+            for key, check in self._expect.items()
+        ):
+            self._confirmed.set()
 
 
 class Commander(ABC):
@@ -104,7 +117,8 @@ class LiveEntity:
             self._readings[key] = _Reading(value, at)
         if self.last_seen is None or at >= self.last_seen:
             self.last_seen = at
-        self._resolve_waiters(payload)
+        for waiter in self._waiters:
+            waiter.observe(payload, self.value)
 
     async def send(
         self,
@@ -117,13 +131,12 @@ class LiveEntity:
         if not confirm:
             await commander.publish_command(self.name, "set", payload)
             return
-        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        waiter = _Confirmation(expect, future)
+        waiter = _Confirmation(expect)
         self._waiters.append(waiter)
         try:
             await commander.publish_command(self.name, "set", payload)
             async with asyncio.timeout(commander.command_timeout_seconds):
-                await future
+                await waiter.wait()
         except TimeoutError as error:
             raise CommandTimeout(
                 f"{self.name!r} did not report {sorted(payload)} within "
@@ -143,18 +156,6 @@ class LiveEntity:
         if self.commander is None:
             raise Z2MError(f"{self.name!r} is not attached to a connected client")
         return self.commander
-
-    def _resolve_waiters(self, payload: Mapping[str, Any]) -> None:
-        for waiter in self._waiters:
-            if waiter.future.done():
-                continue
-            expect = waiter.expect
-            waiter.reported.update(expect.keys() & payload.keys())
-            if all(
-                key in waiter.reported and check(self._readings[key].value)
-                for key, check in expect.items()
-            ):
-                waiter.future.set_result(None)
 
 
 def expect_reported(wanted: JsonValue, expose: Expose | None) -> Expectation:
@@ -200,15 +201,19 @@ def _any_report(_: object) -> bool:
 
 
 def _parse_last_seen(raw: object) -> datetime | None:
-    if isinstance(raw, str):
-        try:
-            seen = datetime.fromisoformat(raw)
-        except ValueError:
+    match raw:
+        case str():
+            try:
+                seen = datetime.fromisoformat(raw)
+            except ValueError:
+                return None
+            return seen.astimezone(UTC) if seen.tzinfo else seen.replace(tzinfo=UTC)
+        case bool():
             return None
-        return seen.astimezone(UTC) if seen.tzinfo else seen.replace(tzinfo=UTC)
-    if isinstance(raw, int | float) and not isinstance(raw, bool) and raw > 0:
-        return datetime.fromtimestamp(raw / _MILLISECONDS_PER_SECOND, UTC)
-    return None
+        case int() | float() if raw > 0:
+            return datetime.fromtimestamp(raw / _MILLISECONDS_PER_SECOND, UTC)
+        case _:
+            return None
 
 
 def parse_availability(payload: object) -> bool | None:

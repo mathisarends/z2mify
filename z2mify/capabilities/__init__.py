@@ -1,9 +1,9 @@
-from .capability import (
+from z2mify.capabilities.capability import (
     Capability,
     CapabilityType,
     RawFeature,
 )
-from .controls import (
+from z2mify.capabilities.controls import (
     Climate,
     ClimateState,
     Cover,
@@ -13,20 +13,20 @@ from .controls import (
     Lock,
     LockState,
 )
-from .lights import (
+from z2mify.capabilities.lights import (
     ColorMode,
     Light,
     LightState,
     ValueRange,
 )
-from .mapping import (
+from z2mify.capabilities.mapping import (
     AnyCapability,
     AnyReading,
     build_capabilities,
     find_default,
     shared_controls,
 )
-from .sensors import (
+from z2mify.capabilities.sensors import (
     CO2,
     PM10,
     PM25,
@@ -53,7 +53,7 @@ from .sensors import (
     VOCIndex,
     WaterLeak,
 )
-from .switches import (
+from z2mify.capabilities.switches import (
     Switch,
 )
 

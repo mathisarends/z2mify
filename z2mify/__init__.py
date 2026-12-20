@@ -1,4 +1,4 @@
-from .capabilities import (
+from z2mify.capabilities import (
     CO2,
     PM10,
     PM25,
@@ -43,9 +43,9 @@ from .capabilities import (
     VOCIndex,
     WaterLeak,
 )
-from .client import Z2M
-from .decoder import Decoder
-from .device import (
+from z2mify.client import Z2M, Credentials, Timing
+from z2mify.decoder import Decoder
+from z2mify.device import (
     Device,
     DeviceCollection,
     DeviceState,
@@ -53,17 +53,20 @@ from .device import (
     Group,
     GroupMember,
 )
-from .errors import (
+from z2mify.errors import (
     CapabilityNotSupported,
     CapabilityNotWritable,
     CommandTimeout,
     ConnectionFailed,
     DeviceNotFound,
+    InvalidBrokerUrl,
+    InvalidCommand,
+    InvalidEventFilter,
     NotReady,
     SyncTimeout,
     Z2MError,
 )
-from .events import (
+from z2mify.events import (
     Action,
     AnyEvent,
     AvailabilityChanged,
@@ -82,7 +85,7 @@ from .events import (
     StateReported,
     ValueChanged,
 )
-from .exposes import (
+from z2mify.exposes import (
     Access,
     BinaryExpose,
     CompositeExpose,
@@ -99,8 +102,8 @@ from .exposes import (
     TextExpose,
     UnknownExpose,
 )
-from .features import Feature
-from .rooms import RoomResolver
+from z2mify.features import Feature
+from z2mify.rooms import RoomResolver
 
 __all__ = [
     "CO2",
@@ -135,6 +138,7 @@ __all__ = [
     "Contact",
     "Cover",
     "CoverState",
+    "Credentials",
     "Decoder",
     "Device",
     "DeviceAdded",
@@ -160,6 +164,9 @@ __all__ = [
     "GroupMember",
     "Humidity",
     "Illuminance",
+    "InvalidBrokerUrl",
+    "InvalidCommand",
+    "InvalidEventFilter",
     "Light",
     "LightExpose",
     "LightState",
@@ -190,6 +197,7 @@ __all__ = [
     "Tamper",
     "Temperature",
     "TextExpose",
+    "Timing",
     "UnknownExpose",
     "VOCIndex",
     "ValueChanged",

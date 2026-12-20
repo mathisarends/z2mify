@@ -1,5 +1,6 @@
 import pytest
 
+from z2mify import InvalidBrokerUrl
 from z2mify.transport import BrokerAddress
 
 
@@ -29,7 +30,7 @@ def test_given_credentials_override_those_of_the_url() -> None:
 
 @pytest.mark.parametrize("url", ["http://broker", "mqtt://", "mqtt://:1883"])
 def test_rejects_unusable_urls(url: str) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(InvalidBrokerUrl):
         BrokerAddress.parse(url)
 
 
@@ -43,7 +44,7 @@ def test_rejects_unusable_urls(url: str) -> None:
     ],
 )
 def test_errors_do_not_quote_credentials(url: str) -> None:
-    with pytest.raises(ValueError) as raised:
+    with pytest.raises(InvalidBrokerUrl) as raised:
         BrokerAddress.parse(url)
 
     assert "s3cret" not in str(raised.value)

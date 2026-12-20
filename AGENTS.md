@@ -1,7 +1,7 @@
 # Repository conventions
 
 Use `uv run smelt context <path> --guide` for the rules that apply to a module.
-Run `uv run smelt check --fail-on warning` after changing code or the policy.
+Run `uv run smelt check --strict-coverage --fail-on warning` after changing code or the policy.
 
 - z2mify is access only: discovery, state, events and commands for
   Zigbee2MQTT. Presence logic, automations, persistence and CLIs for end users
@@ -15,10 +15,12 @@ Run `uv run smelt check --fail-on warning` after changing code or the policy.
   without code changes when it exposes known features.
 - Name modules and packages without a leading underscore. Python special
   modules such as `__init__.py` and `__main__.py` keep their standard names.
-- Use relative imports for package re-exports in `__init__.py`; use absolute
-  imports in all other modules.
+- Use absolute imports everywhere, also for re-exports in `__init__.py`.
 - Declare `__all__` only in `__init__.py`.
 - Public models are frozen Pydantic v2 models that `model_dump()` to JSON.
+  Client options such as `Timing` are frozen dataclasses.
+- Raise a `Z2MError` subclass that names the failure. `TypeError` stays for
+  arguments of the wrong kind.
 - Malformed payloads from Zigbee2MQTT are logged and skipped, never raised into
   consumer code.
 - Write no comments and no module docstrings. Only Protocols and abstract

@@ -45,6 +45,9 @@ models (`capabilities`, `device`, `events`, `rooms`), then `bridge` and
 Unit tests run offline. They use recorded, anonymised `bridge/devices` payloads
 in `tests/fixtures/` and the in-memory `z2mify.testing.FakeZ2M` broker.
 
+Unit tests mirror the package: `tests/capabilities/test_controls.py` covers
+`z2mify/capabilities/controls.py`, and `test_<module>_<topic>.py` adds a topic.
+
 Integration tests talk to a real Mosquitto broker and are skipped by default:
 
 ```bash
