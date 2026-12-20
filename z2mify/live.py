@@ -44,7 +44,7 @@ class Commander(ABC):
 
     @property
     @abstractmethod
-    def command_timeout(self) -> float:
+    def command_timeout_seconds(self) -> float:
         """Seconds a confirmed command waits for the matching state report."""
 
     @abstractmethod
@@ -122,12 +122,12 @@ class LiveEntity:
         self._waiters.append(waiter)
         try:
             await commander.publish_command(self.name, "set", payload)
-            async with asyncio.timeout(commander.command_timeout):
+            async with asyncio.timeout(commander.command_timeout_seconds):
                 await future
         except TimeoutError as error:
             raise CommandTimeout(
                 f"{self.name!r} did not report {sorted(payload)} within "
-                f"{commander.command_timeout:g} s"
+                f"{commander.command_timeout_seconds:g} s"
             ) from error
         finally:
             if waiter in self._waiters:

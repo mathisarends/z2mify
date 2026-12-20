@@ -52,7 +52,7 @@ async def test_confirmed_commands_wait_for_the_state_topic(fake: FakeZ2M) -> Non
 
 async def test_unconfirmed_state_raises_command_timeout(fake: FakeZ2M) -> None:
     fake.respond_to_commands = False
-    async with fake.client(command_timeout=0.05) as z2m:
+    async with fake.client(command_timeout_seconds=0.05) as z2m:
         with pytest.raises(CommandTimeout, match="state"):
             await z2m.device(PLUG).switch.on(confirm=True)
 
@@ -267,7 +267,7 @@ async def test_raw_set_confirms_without_unreported_options(fake: FakeZ2M) -> Non
 
 
 async def test_raw_set_confirms_unadvertised_keys_on_their_own(fake: FakeZ2M) -> None:
-    async with fake.client(command_timeout=0.05) as client:
+    async with fake.client(command_timeout_seconds=0.05) as client:
         lamp = client.device(LAMP)
         await lamp.set({"hidden": 1}, confirm=True)
         fake.respond_to_commands = False

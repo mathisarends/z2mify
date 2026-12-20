@@ -14,24 +14,39 @@ All notable changes to this project are documented here. The format follows
   one of the state models such as `LightState`.
 - `z2mify.testing.switch()` accepts `access=`, e.g. `switch(access=1)` for a
   read-only switch.
+- `FakeZ2M.add_device(exposes=None)` publishes a device without a definition, like
+  one that is still joining.
 
 ### Changed
 
+- **Breaking:** Options that hold a duration name their unit, and the reconnect
+  delays are two options instead of a pair. `Z2M()` and `FakeZ2M.client()` raise
+  `TypeError` for the old names. The defaults stay the same.
+  - `ready_timeout` is `ready_timeout_seconds`, also as an attribute of `Z2M`.
+  - `command_timeout` is `command_timeout_seconds`, also as an attribute of `Z2M`.
+  - `sync_timeout` is `sync_timeout_seconds`.
+  - `reconnect_backoff=(1.0, 30.0)` is `min_reconnect_delay_seconds=1.0` and
+    `max_reconnect_delay_seconds=30.0`.
+- **Breaking:** `FakeZ2M.client()`, `add_device()` and `update_device()` declare
+  their keyword arguments. Editors complete them, and a misspelled device field
+  raises `TypeError` instead of ending up in `bridge/devices`.
+  - `definition=` is gone. Pass `exposes`, `model` and `vendor` to `add_device()`,
+    or complete recorded entries to `FakeZ2M(devices=...)`. Replace
+    `definition=None` with `exposes=None`.
+  - `update_device()` leaves the fields you omit or set to `None` unchanged.
 - Type checkers now see the types of data that was `Any` before. Runtime
   behaviour and serialized output stay the same.
   - `DeviceState.values` is `dict[str, AnyReading]`. Narrow a value before you
     calculate with it, or read it with `device.get(Temperature).value`.
     Its JSON schema names the state models.
-  - `FakeZ2M.client()`, `add_device()` and `update_device()` name their keyword
-    arguments, so a misspelled option is reported and editors complete them.
   - `FakeZ2M.state()`, `RecordedCommand.payload` and the expose builders return
     JSON objects. `FakeZ2M` also accepts read-only mappings as input.
 - Development checks use Smelt 0.29.0. They cover untyped dictionaries,
   hidden keyword arguments, unpacked generators, real-time waits in tests,
-  parallel mappings, repeated string dispatch and complex boolean conditions.
-  In tests they also cover unbounded polling loops, bundled exception cases,
-  unnamed or redundant parametrized cases and assertions that hide the compared
-  values.
+  parallel mappings, repeated string dispatch, complex boolean conditions and
+  durations without a unit. In tests they also cover unbounded polling loops,
+  bundled exception cases, unnamed or redundant parametrized cases and
+  assertions that hide the compared values.
 
 ### Fixed
 
