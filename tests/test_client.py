@@ -71,6 +71,14 @@ def fake(
     return FakeZ2M(devices=bridge_devices, groups=bridge_groups)
 
 
+@asynccontextmanager
+async def closing_afterwards(client: Z2M) -> AsyncGenerator[None, None]:
+    try:
+        yield
+    finally:
+        await client.close()
+
+
 async def test_entering_waits_for_the_registry(fake: FakeZ2M) -> None:
     async with fake.client() as z2m:
         assert z2m.connected
@@ -97,7 +105,7 @@ async def test_cancelling_startup_during_retained_settle_closes_session() -> Non
     z2m = fake.client(ready_timeout_seconds=0.1)
     stream = z2m.events(DeviceAdded)
     startup = asyncio.create_task(z2m.connect())
-    try:
+    async with closing_afterwards(z2m):
         async with asyncio.timeout(1):
             await anext(stream)
         await fake.settle()
@@ -116,8 +124,6 @@ async def test_cancelling_startup_during_retained_settle_closes_session() -> Non
         fake.publish("zigbee2mqtt/bridge/groups", b"[]", retain=True)
         async with z2m:
             assert z2m.devices.names == ["renamed"]
-    finally:
-        await z2m.close()
 
 
 async def test_state_updates_are_read_synchronously(fake: FakeZ2M) -> None:
@@ -133,13 +139,11 @@ async def test_state_updates_are_read_synchronously(fake: FakeZ2M) -> None:
 async def test_works_without_a_context_manager(fake: FakeZ2M) -> None:
     z2m = fake.client()
     await z2m.connect()
-    try:
+    async with closing_afterwards(z2m):
         with pytest.raises(Z2MError, match="Already connected"):
             await z2m.connect()
         with pytest.raises(DeviceNotFound):
             z2m.device("nope")
-    finally:
-        await z2m.close()
 
 
 async def test_raises_not_ready_without_zigbee2mqtt() -> None:
@@ -165,7 +169,7 @@ async def test_waits_for_the_broker_and_the_registry_without_a_ready_timeout() -
     )
     lost = z2m.events(ConnectionLost)
     startup = asyncio.create_task(z2m.connect())
-    try:
+    async with closing_afterwards(z2m):
         async with asyncio.timeout(2):
             await broker.refusals.get()
             await broker.refusals.get()
@@ -181,8 +185,6 @@ async def test_waits_for_the_broker_and_the_registry_without_a_ready_timeout() -
             broker.publish("zigbee2mqtt/bridge/devices", b"[]", retain=True)
             broker.publish("zigbee2mqtt/bridge/groups", b"[]", retain=True)
             await startup
-    finally:
-        await z2m.close()
     assert [event async for event in lost] == []
 
 
@@ -367,7 +369,7 @@ async def test_only_the_current_session_marker_completes_retained_replay() -> No
     resynced: list[AnyEvent] = []
     z2m.on(Resynced, resynced.append)
     async with asyncio.timeout(2):
-        try:
+        async with closing_afterwards(z2m):
             async with asyncio.TaskGroup() as group:
                 startup = group.create_task(z2m.connect())
                 first = await broker.next_marker()
@@ -383,8 +385,6 @@ async def test_only_the_current_session_marker_completes_retained_replay() -> No
             broker.publish(SYNC_TOPIC, second)
             await broker.settle()
             assert len(resynced) == 1
-        finally:
-            await z2m.close()
 
 
 async def test_missing_replay_echo_restarts_only_the_stalled_session() -> None:

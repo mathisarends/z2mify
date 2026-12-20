@@ -200,7 +200,7 @@ rules:
   tests/excess-patches: {severity: error, max: 2}
   tests/fixture-shadowing: error
   tests/independent-case-loop: {severity: error, exception_loops: true}
-  tests/inline-cleanup: {severity: error, repeated_cleanup: {}}
+  tests/inline-cleanup: error
   tests/missing-await-assertion: error
   tests/missing-case-id: {severity: error, max_string_length: 100}
   tests/missing-mock-spec: error
