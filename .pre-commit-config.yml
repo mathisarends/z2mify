@@ -55,7 +55,7 @@ repos:
         always_run: true
       - id: smelt
         name: Smelt architecture and conventions
-        entry: uv run --locked --no-sync smelt check --fail-on warning --format concise
+        entry: uv run --locked --no-sync smelt check --strict-coverage --fail-on warning --format concise
         language: system
         pass_filenames: false
         always_run: true
