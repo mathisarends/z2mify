@@ -236,4 +236,4 @@ z2mify provides access to Zigbee2MQTT devices, state, events and commands.
 Your application handles presence logic, automations, schedules, history and
 end-user interfaces. Pairing, firmware updates and renaming stay in Zigbee2MQTT.
 
-[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[Vision](VISION.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
