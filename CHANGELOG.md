@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-20
+
 ### Added
 
 - Python 3.15 support. On Python 3.15 and later, z2mify requires Pydantic 2.14
@@ -312,7 +314,8 @@ All notable changes to this project are documented here. The format follows
 - Confirmed commands require fresh reports of the expected properties,
   including the requested light color.
 
-[Unreleased]: https://github.com/mathisarends/z2mify/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/mathisarends/z2mify/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/mathisarends/z2mify/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/mathisarends/z2mify/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/mathisarends/z2mify/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mathisarends/z2mify/compare/v0.5.0...v0.6.0
