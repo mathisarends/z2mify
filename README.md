@@ -108,9 +108,9 @@ Use the plural form to pick an endpoint, like the west blind above or
 `wall.switches["left"]`. Each device advertises its own modes, units and limits.
 
 Commands normally return after publishing. With `confirm=True`, z2mify
-waits for a matching state report. If none arrives within `command_timeout`
-(five seconds by default), it raises `CommandTimeout`. For a lock or blind,
-check the device's feedback to see whether it finished moving.
+waits for a matching state report. If none arrives within
+`command_timeout_seconds` (five by default), it raises `CommandTimeout`. For a
+lock or blind, check the device's feedback to see whether it finished moving.
 
 ## Listen for events
 
@@ -174,12 +174,12 @@ or `z2m.events(ValueChanged, feature="offset")` for changes to the value.
 
 ## Keep a service connected
 
-Entering `async with Z2M(...)` waits for the device list. If your service
-can start before the broker, set `ready_timeout=None` to keep retrying.
+Entering `async with Z2M(...)` waits for the device list. If your service can
+start before the broker, set `ready_timeout_seconds=None` to keep retrying.
 Use `mqtts://` for TLS and set `base_topic` if you changed it in Zigbee2MQTT.
 
 ```python
-async with Z2M("mqtts://homeserver", ready_timeout=None) as z2m:
+async with Z2M("mqtts://homeserver", ready_timeout_seconds=None) as z2m:
     print("Broker connected:", z2m.connected)
     print("Zigbee2MQTT online:", z2m.bridge_online)
 ```

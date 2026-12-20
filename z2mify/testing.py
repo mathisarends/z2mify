@@ -4,14 +4,16 @@ import secrets
 from collections.abc import (
     AsyncGenerator,
     AsyncIterator,
+    Callable,
     Iterable,
     Mapping,
     Sequence,
 )
 from contextlib import asynccontextmanager
-from typing import Any, NamedTuple, TypedDict, Unpack
+from datetime import datetime
+from typing import Any, NamedTuple
 
-from z2mify.client import Z2M, ClientOptions
+from z2mify.client import Z2M
 from z2mify.errors import ConnectionFailed
 from z2mify.exposes import Access, keyed, parse_exposes
 from z2mify.live import BridgeTopic, Payload
@@ -25,16 +27,6 @@ class RecordedCommand(NamedTuple):
     name: str
     command: str
     payload: Payload
-
-
-class DeviceEntry(TypedDict, total=False):
-    type: str
-    power_source: str
-    supported: bool
-    disabled: bool
-    interview_completed: bool
-    endpoints: Payload
-    definition: Payload | None
 
 
 class FakeZ2M(Transport):
@@ -61,10 +53,30 @@ class FakeZ2M(Transport):
         self._publish_registry = publish_registry
         self._publish_startup()
 
-    def client(self, **options: Unpack[ClientOptions]) -> Z2M:
-        options.setdefault("ready_timeout", 2.0)
-        options.setdefault("reconnect_backoff", (0.01, 0.05))
-        return Z2M(base_topic=self.base_topic, transport=self, **options)
+    def client(
+        self,
+        *,
+        client_id: str | None = None,
+        ready_timeout_seconds: float | None = 2.0,
+        rooms: Mapping[str, str] | Callable[[Any], str | None] | None = None,
+        command_timeout_seconds: float = 5.0,
+        sync_timeout_seconds: float = 5.0,
+        min_reconnect_delay_seconds: float = 0.01,
+        max_reconnect_delay_seconds: float = 0.05,
+        clock: Callable[[], datetime] | None = None,
+    ) -> Z2M:
+        return Z2M(
+            base_topic=self.base_topic,
+            client_id=client_id,
+            ready_timeout_seconds=ready_timeout_seconds,
+            rooms=rooms,
+            command_timeout_seconds=command_timeout_seconds,
+            sync_timeout_seconds=sync_timeout_seconds,
+            min_reconnect_delay_seconds=min_reconnect_delay_seconds,
+            max_reconnect_delay_seconds=max_reconnect_delay_seconds,
+            transport=self,
+            clock=clock,
+        )
 
     @asynccontextmanager
     async def connect(self) -> AsyncGenerator[Session, None]:
@@ -82,24 +94,32 @@ class FakeZ2M(Transport):
         self,
         name: str,
         *,
-        exposes: Sequence[Mapping[str, Any]] = (),
+        exposes: Sequence[Mapping[str, Any]] | None = (),
         ieee: str | None = None,
         model: str = "fake",
         vendor: str = "z2mify",
-        **entry: Unpack[DeviceEntry],
+        type: str = "EndDevice",
+        power_source: str = "Battery",
+        supported: bool = True,
+        disabled: bool = False,
+        interview_completed: bool = True,
+        endpoints: Payload | None = None,
     ) -> str:
         ieee = ieee or f"0x{secrets.token_hex(8)}"
+        definition = (
+            _definition(model, vendor, exposes) if exposes is not None else None
+        )
         self._devices.append(
             {
                 "ieee_address": ieee,
                 "friendly_name": name,
-                "type": "EndDevice",
-                "power_source": "Battery",
-                "supported": True,
-                "disabled": False,
-                "interview_completed": True,
-                "definition": _definition(model, vendor, exposes),
-                **entry,
+                "type": type,
+                "power_source": power_source,
+                "supported": supported,
+                "disabled": disabled,
+                "interview_completed": interview_completed,
+                "endpoints": endpoints if endpoints is not None else {},
+                "definition": definition,
             }
         )
         self._publish_devices()
@@ -110,14 +130,28 @@ class FakeZ2M(Transport):
         name: str,
         *,
         exposes: Sequence[Mapping[str, Any]] | None = None,
-        **entry: Unpack[DeviceEntry],
+        type: str | None = None,
+        power_source: str | None = None,
+        supported: bool | None = None,
+        disabled: bool | None = None,
+        interview_completed: bool | None = None,
+        endpoints: Payload | None = None,
     ) -> None:
+        requested: Payload = {
+            "type": type,
+            "power_source": power_source,
+            "supported": supported,
+            "disabled": disabled,
+            "interview_completed": interview_completed,
+            "endpoints": endpoints,
+        }
+        changes = {key: value for key, value in requested.items() if value is not None}
         for device in self._devices:
             if device["friendly_name"] == name:
                 if exposes is not None:
                     definition = device.get("definition") or _definition()
                     device["definition"] = {**definition, "exposes": list(exposes)}
-                device.update(entry)
+                device.update(changes)
         self._publish_devices()
 
     def remove_device(self, name: str) -> None:

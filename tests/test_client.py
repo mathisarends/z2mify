@@ -93,7 +93,7 @@ async def test_cancelling_startup_during_retained_settle_closes_session() -> Non
     fake = FakeZ2M()
     fake.add_device("sensor", ieee="0x0000000000000001")
     fake.publish("zigbee2mqtt/bridge/groups", b"", retain=True)
-    z2m = fake.client(ready_timeout=0.1)
+    z2m = fake.client(ready_timeout_seconds=0.1)
     stream = z2m.events(DeviceAdded)
     startup = asyncio.create_task(z2m.connect())
     try:
@@ -145,7 +145,7 @@ async def test_raises_not_ready_without_zigbee2mqtt() -> None:
     silent = FakeZ2M(publish_registry=False)
 
     with pytest.raises(NotReady, match="bridge/devices"):
-        async with silent.client(ready_timeout=0.05):
+        async with silent.client(ready_timeout_seconds=0.05):
             pass
 
 
@@ -159,7 +159,9 @@ async def test_raises_connection_failed_when_the_broker_is_down(fake: FakeZ2M) -
 async def test_waits_for_the_broker_and_the_registry_without_a_ready_timeout() -> None:
     broker = _OfflineAtStartup()
     broker.delay = True
-    z2m = broker.client(client_id="test", ready_timeout=None, sync_timeout=0.05)
+    z2m = broker.client(
+        client_id="test", ready_timeout_seconds=None, sync_timeout_seconds=0.05
+    )
     lost = z2m.events(ConnectionLost)
     startup = asyncio.create_task(z2m.connect())
     try:
@@ -386,7 +388,7 @@ async def test_only_the_current_session_marker_completes_retained_replay() -> No
 
 async def test_missing_replay_echo_restarts_only_the_stalled_session() -> None:
     broker = _DelayedEcho()
-    async with broker.client(client_id="test", sync_timeout=0.1) as client:
+    async with broker.client(client_id="test", sync_timeout_seconds=0.1) as client:
         async with asyncio.timeout(2):
             broker.delay = True
             events = client.events(ConnectionLost, Resynced)
@@ -413,7 +415,9 @@ async def test_reconnects_once_without_access_to_the_sync_topic(
 ) -> None:
     read_only_broker = _DelayedEcho()
     read_only_broker.delay = True
-    async with read_only_broker.client(client_id="test", sync_timeout=0.05) as z2m:
+    async with read_only_broker.client(
+        client_id="test", sync_timeout_seconds=0.05
+    ) as z2m:
         assert f"has not echoed a message on {SYNC_TOPIC}" in caplog.text
         events = z2m.events(ConnectionLost, ConnectionRestored, Resynced)
         await read_only_broker.drop_connections()
@@ -553,7 +557,7 @@ async def test_session_loss_interrupts_a_blocked_sync_publish(fake: FakeZ2M) -> 
 
 async def test_sync_timeout_leaves_the_session_usable() -> None:
     broker = _DelayedEcho()
-    async with broker.client(client_id="test", sync_timeout=0.05) as z2m:
+    async with broker.client(client_id="test", sync_timeout_seconds=0.05) as z2m:
         broker.delay = True
         with pytest.raises(SyncTimeout):
             await z2m.sync()

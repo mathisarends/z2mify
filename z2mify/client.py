@@ -5,7 +5,7 @@ import secrets
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import NamedTuple, Self, TypedDict
+from typing import Self
 
 from pydantic import JsonValue
 
@@ -32,19 +32,6 @@ logger = logging.getLogger(__name__)
 
 _MAX_RETAINED_BURST_SECONDS = 2.0
 
-# smelt: ignore-next[modeling/anonymous-tuple-record] -- Callers pass a plain pair.
-type _BackoffPair = tuple[float, float]
-
-
-class ClientOptions(TypedDict, total=False):
-    client_id: str | None
-    ready_timeout: float | None
-    rooms: RoomResolver | None
-    command_timeout: float
-    sync_timeout: float
-    reconnect_backoff: _BackoffPair
-    clock: Callable[[], datetime] | None
-
 
 class Z2M(Commander):
     def __init__(
@@ -55,20 +42,22 @@ class Z2M(Commander):
         username: str | None = None,
         password: str | None = None,
         client_id: str | None = None,
-        ready_timeout: float | None = 10.0,
+        ready_timeout_seconds: float | None = 10.0,
         rooms: RoomResolver | None = None,
-        command_timeout: float = 5.0,
-        sync_timeout: float = 5.0,
-        reconnect_backoff: _BackoffPair = (1.0, 30.0),
+        command_timeout_seconds: float = 5.0,
+        sync_timeout_seconds: float = 5.0,
+        min_reconnect_delay_seconds: float = 1.0,
+        max_reconnect_delay_seconds: float = 30.0,
         transport: Transport | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self.base_topic = base_topic.rstrip("/")
         self.client_id = _client_id(client_id)
-        self.ready_timeout = ready_timeout
-        self._command_timeout = command_timeout
-        self._sync_timeout = sync_timeout
-        self._backoff = _ReconnectBackoff(*reconnect_backoff)
+        self.ready_timeout_seconds = ready_timeout_seconds
+        self._command_timeout_seconds = command_timeout_seconds
+        self._sync_timeout_seconds = sync_timeout_seconds
+        self._min_reconnect_delay_seconds = min_reconnect_delay_seconds
+        self._max_reconnect_delay_seconds = max_reconnect_delay_seconds
         if transport is None:
             address = BrokerAddress.parse(url).with_credentials(
                 username=username, password=password
@@ -110,8 +99,8 @@ class Z2M(Commander):
         return self._decoder.bridge_online
 
     @property
-    def command_timeout(self) -> float:
-        return self._command_timeout
+    def command_timeout_seconds(self) -> float:
+        return self._command_timeout_seconds
 
     async def connect(self) -> None:
         if self._task is not None:
@@ -133,17 +122,17 @@ class Z2M(Commander):
 
     async def _wait_until_ready(self, first_session: asyncio.Future[None]) -> None:
         try:
-            async with asyncio.timeout(self.ready_timeout):
+            async with asyncio.timeout(self.ready_timeout_seconds):
                 await first_session
                 await self._loaded.wait()
         except TimeoutError:
             raise NotReady(
                 f"Zigbee2MQTT did not publish {self.base_topic}/{BridgeTopic.DEVICES} "
-                f"within {self.ready_timeout:g} s; check base_topic"
+                f"within {self.ready_timeout_seconds:g} s; check base_topic"
             ) from None
         try:
             async with asyncio.timeout(
-                min(_MAX_RETAINED_BURST_SECONDS, self._sync_timeout)
+                min(_MAX_RETAINED_BURST_SECONDS, self._sync_timeout_seconds)
             ):
                 await self._settled.wait()
         except TimeoutError:
@@ -155,7 +144,7 @@ class Z2M(Commander):
                     "permission to publish and subscribe to it; without the echo "
                     "sync() times out and Resynced follows %g s after a reconnect",
                     self._sync_topic,
-                    self._sync_timeout,
+                    self._sync_timeout_seconds,
                 )
 
     async def close(self) -> None:
@@ -238,7 +227,7 @@ class Z2M(Commander):
         point = _SyncPoint(session, self._sync_topic)
         self._pending_syncs[point.marker] = point
         try:
-            await point.wait(self._sync_timeout)
+            await point.wait(self._sync_timeout_seconds)
         finally:
             self._pending_syncs.pop(point.marker, None)
 
@@ -252,7 +241,7 @@ class Z2M(Commander):
         await session.publish(topic, json.dumps(payload).encode())
 
     async def _run(self) -> None:
-        delay = self._backoff.initial_seconds
+        delay = self._min_reconnect_delay_seconds
         first = self._first_session
         assert first is not None
         while True:
@@ -262,7 +251,7 @@ class Z2M(Commander):
                     await session.subscribe(f"{self.base_topic}/#")
                     await session.subscribe(self._sync_topic)
                     was_up = True
-                    delay = self._backoff.initial_seconds
+                    delay = self._min_reconnect_delay_seconds
                     await self._listen(session, first)
                 raise ConnectionFailed("The broker closed the connection")
             except Exception as error:
@@ -270,7 +259,7 @@ class Z2M(Commander):
                     logger.exception("MQTT session failed unexpectedly")
                     error = ConnectionFailed(f"MQTT session failed: {error!r}")
                 if not first.done():
-                    if self.ready_timeout is not None:
+                    if self.ready_timeout_seconds is not None:
                         first.set_exception(error)
                         return
                     logger.warning("Waiting for the MQTT broker: %s", error)
@@ -281,7 +270,7 @@ class Z2M(Commander):
                 else:
                     logger.debug("Reconnect failed: %s", error)
             await asyncio.sleep(delay)
-            delay = min(delay * 2, self._backoff.maximum_seconds)
+            delay = min(delay * 2, self._max_reconnect_delay_seconds)
 
     async def _listen(self, session: Session, first: asyncio.Future[None]) -> None:
         self._replay_marker = secrets.token_bytes(16)
@@ -302,11 +291,13 @@ class Z2M(Commander):
     async def _receive(self, session: Session, marker: bytes) -> None:
         broker_echoes_markers = self._echo_received
         must_finish_replay = self._resyncing and broker_echoes_markers
-        watchdog = asyncio.timeout(self._sync_timeout if must_finish_replay else None)
+        watchdog = asyncio.timeout(
+            self._sync_timeout_seconds if must_finish_replay else None
+        )
         fallback: asyncio.TimerHandle | None = None
         if self._resyncing and not broker_echoes_markers:
             fallback = asyncio.get_running_loop().call_later(
-                self._sync_timeout, self._finish_replay
+                self._sync_timeout_seconds, self._finish_replay
             )
         try:
             async with watchdog:
@@ -359,11 +350,6 @@ class Z2M(Commander):
     def _publish(self, events: list[AnyEvent]) -> None:
         if events:
             self._bus.publish(events)
-
-
-class _ReconnectBackoff(NamedTuple):
-    initial_seconds: float
-    maximum_seconds: float
 
 
 def _client_id(requested: str | None) -> str:

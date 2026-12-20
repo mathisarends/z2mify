@@ -16,7 +16,9 @@ from z2mify.errors import Z2MError
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    client = Z2M(args.url, base_topic=args.base_topic, ready_timeout=args.timeout)
+    client = Z2M(
+        args.url, base_topic=args.base_topic, ready_timeout_seconds=args.timeout
+    )
     try:
         output = _run(_devices(client, as_json=args.json, include_all=args.all))
     except Z2MError as error:

@@ -132,6 +132,7 @@ rules:
   modeling/dataclass-field-mutation: error
   modeling/excess-literal-key-lookups: error
   modeling/forbidden-class-affix: error
+  modeling/implicit-duration-unit: error
   modeling/parallel-mapping-fields: error
   modeling/parallel-record-fields: error
   modeling/prefer-error-name: error
@@ -181,6 +182,7 @@ rules:
   meta/missing-tool-suppression-reason: error
   meta/unused-allowance: error
   pydantic/forbidden-settings-default: error
+  pydantic/prefer-model: error
   pydantic/prefer-secret-type: error
   tests/private-access: error
   tests/string-patch-target: error

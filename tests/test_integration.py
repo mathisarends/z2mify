@@ -73,7 +73,7 @@ async def bridge(
 async def test_reads_registry_state_and_events(
     url: str, bridge: aiomqtt.Client
 ) -> None:
-    async with Z2M(url, base_topic=BASE, ready_timeout=5) as z2m:
+    async with Z2M(url, base_topic=BASE, ready_timeout_seconds=5) as z2m:
         klima = z2m.device(KLIMA)
         assert klima.temperature.value == 21.5
 
@@ -95,7 +95,7 @@ async def test_sync_dispatches_a_report_before_the_broker_echo(
     url: str, bridge: aiomqtt.Client
 ) -> None:
     seen: list[AnyEvent] = []
-    async with Z2M(url, base_topic=BASE, ready_timeout=5) as z2m:
+    async with Z2M(url, base_topic=BASE, ready_timeout_seconds=5) as z2m:
         topic = f"z2mify/sync/{z2m.client_id}"
         await bridge.subscribe(topic, qos=1)
         z2m.on(StateReported, seen.append, device=KLIMA)
@@ -112,7 +112,7 @@ async def test_sync_dispatches_a_report_before_the_broker_echo(
 
 async def test_publishes_commands(url: str, bridge: aiomqtt.Client) -> None:
     await bridge.subscribe(f"{BASE}/+/+/set", qos=1)
-    async with Z2M(url, base_topic=BASE, ready_timeout=5) as z2m:
+    async with Z2M(url, base_topic=BASE, ready_timeout_seconds=5) as z2m:
         await z2m.device(PLUG).switch.off()
 
         async with asyncio.timeout(5):
