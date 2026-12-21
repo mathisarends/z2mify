@@ -180,6 +180,7 @@ or `z2m.events(ValueChanged, feature="offset")` for changes to the value.
 Entering `async with Z2M(...)` waits for the device list. If your service can
 start before the broker, set `ready_timeout_seconds=None` to keep retrying.
 `Timing` also holds the command and sync timeouts and the reconnect delays.
+
 Use `mqtts://` for TLS and set `base_topic` if you changed it in Zigbee2MQTT.
 Pass `Credentials` if your broker needs a login; they take precedence over a
 username or password in the URL.

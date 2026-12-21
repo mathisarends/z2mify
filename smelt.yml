@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.30.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.31.0/smelt.schema.json
 version: 4
 extends: [pkg:house_policy/base.yml]
 
@@ -8,8 +8,6 @@ project:
   test_roots: [tests]
 
 architecture:
-  import_graph:
-    cycles: [modules]
   importers:
     aiomqtt:
       only: [z2mify.transport]
@@ -37,7 +35,6 @@ architecture:
       symbols:
         '.':
           z2mify.cli: [Capability, NumericSensor]
-  default_third_party: deny
   layers:
     errors:
       modules: [z2mify.errors]
@@ -82,8 +79,11 @@ architecture:
       may_depend_on: [errors, protocol, model, decoder, client]
 
 docs:
+  markdown: [README.md, CONTRIBUTING.md, VISION.md]
   budgets:
     CONTRIBUTING.md: 440
+    README.md: 1200
+    VISION.md: 400
 
 tests:
   layout: mirror
@@ -91,20 +91,8 @@ tests:
   mirror_exclude: [tests/test_integration.py]
 
 style:
-  attribute_docstring_readers: []
-  dataclass_options: [frozen, slots]
   errors: {base: z2mify.errors.Z2MError, allow: [TypeError]}
-  file_naming: {yaml_extension: yml}
-  forbidden_class_affixes: [Base, Abstract, Impl]
-  forbidden_names: [utils, util, helpers, helper, common, misc, shared, stuff]
-  future_annotations: when-needed
   imports: {style: absolute}
-  module_logger_name: logger
-  ordering: {constants_first: true}
-  private_modules: forbid
-  reexports: all
-  str_enum_values: explicit
-  type_dispatch: {style: match, min_branches: 2}
 
 ignore:
   - rule: visibility/foreign-private-access
@@ -114,120 +102,9 @@ ignore:
       endpoint metadata. Device keeps these private so consumers cannot replace them.
 
 rules:
-  api/deep-reexport: error
   api/excess-package-import-paths: error
-  api/foreign-reexport: error
-  api/misplaced-dunder-all: error
   api/missing-facade-export: error
-  api/prefer-facade-import: error
-  api/reexport-convention: error
-  api/reexport-only-module: error
-  architecture/forbidden-layer-dependency: error
-  architecture/import-cycle: error
-  architecture/unclassified-module: error
-  architecture/uncovered-source: error
-  architecture/unknown-layer: error
-  complexity/duplicate-function: error
-  complexity/duplicate-parameter-group: error
-  complexity/excess-attribute-depth: error
-  complexity/excess-boolean-nesting: error
-  complexity/excess-boolean-terms: error
-  complexity/excess-comprehension-steps: {severity: error, max: 1}
-  complexity/excess-constructor-decisions: {severity: error, max: 2}
-  complexity/excess-constructor-parameters: error
-  complexity/excess-module-imports: {severity: error, max: 10}
-  complexity/excess-positional-parameters: {severity: error, max: 3}
-  complexity/excess-private-definitions: {severity: error, max: 12}
-  complexity/forbidden-generator-unpacking: error
-  complexity/forbidden-nested-conditional: error
-  complexity/inline-call-argument: error
-  complexity/inline-constructor-receiver: error
-  complexity/repeated-numeric-factor: error
-  complexity/unused-definition: error
   docs/excess-instruction-words: {severity: error, max: 350}
-  idioms/bundled-instance-assignment: error
-  idioms/conditional-dict-unpacking: error
-  idioms/duplicate-narrowing-assert: error
-  idioms/fallback-on-falsy-value: error
-  idioms/inline-dict-lookup: error
-  idioms/loop-invariant-collection: error
-  idioms/prefer-callable-instance: error
-  idioms/prefer-explicit-else: error
-  idioms/prefer-match-type-dispatch: error
-  idioms/redundant-getattr: error
-  idioms/redundant-name-alias: error
-  layout/callee-before-caller: error
-  layout/definition-order: error
-  layout/misplaced-module-logger: error
-  layout/misplaced-private-constant: error
-  layout/misplaced-static-helper: error
-  layout/missing-interface-docstring: error
-  layout/module-name-convention: error
-  layout/redundant-comment: error
-  layout/redundant-module-name: error
-  meta/missing-rule-policy: error
-  meta/missing-suppression-reason: error
-  meta/missing-tool-suppression-reason: error
-  meta/resolved-debt: error
-  meta/uncovered-package-facade: error
-  meta/unused-allowance: error
-  meta/unused-suppression: error
-  modeling/anonymous-dict-return: error
-  modeling/anonymous-tuple-record: error
-  modeling/dataclass-field-mutation: error
-  modeling/duplicate-class-name: error
-  modeling/excess-literal-key-lookups: error
-  modeling/forbidden-class-affix: error
-  modeling/implicit-duration-unit: error
-  modeling/missing-dataclass-option: error
-  modeling/mutable-field-in-frozen-dataclass: error
-  modeling/parallel-mapping-fields: error
-  modeling/parallel-record-fields: error
+  docs/excess-paragraph-words: {severity: error, max: 60}
+  docs/missing-document-budget: error
   modeling/prefer-domain-exception: error
-  modeling/prefer-error-name: error
-  modeling/prefer-str-enum-alias: error
-  modeling/prefer-str-enum-discriminator: error
-  modeling/prefer-str-enum-dispatch: error
-  modeling/redundant-str-enum-value: error
-  modeling/str-enum-value-convention: error
-  pydantic/forbidden-settings-default: error
-  pydantic/prefer-model: error
-  pydantic/prefer-secret-type: error
-  tests/bundled-exception-cases: error
-  tests/duplicate-test-double: error
-  tests/echoed-expectation: error
-  tests/elapsed-time-assertion: error
-  tests/excess-patches: {severity: error, max: 2}
-  tests/fixture-shadowing: error
-  tests/independent-case-loop: {severity: error, exception_loops: true}
-  tests/inline-cleanup: error
-  tests/missing-await-assertion: error
-  tests/missing-case-id: {severity: error, max_string_length: 100}
-  tests/missing-mock-spec: error
-  tests/missing-outcome-check: error
-  tests/missing-skip-reason: error
-  tests/nondeterministic-data: error
-  tests/opaque-assertion: error
-  tests/parameter-dependent-branch: {severity: error, expected_values: true}
-  tests/private-access: error
-  tests/real-time-wait: error
-  tests/redundant-parametrization: error
-  tests/string-patch-target: error
-  tests/stubbed-subject: error
-  tests/unbounded-wait: {severity: error, polling_loops: true}
-  tests/vacuous-assertion: error
-  typing/deprecated-async-contextmanager-return: error
-  typing/duplicate-literal-type: error
-  typing/forbidden-future-annotations: error
-  typing/implicit-keyword-contract: error
-  typing/literal-duplicates-enum: error
-  typing/prefer-inline-type-parameters: error
-  typing/prefer-named-mapping-key: error
-  typing/prefer-narrow-string-parameter: error
-  typing/prefer-unquoted-annotations: error
-  typing/redundant-future-annotations: error
-  typing/untyped-dict-field: error
-  typing/untyped-dict-return: error
-  visibility/foreign-private-access: error
-  visibility/prefer-private-symbol: error
-  visibility/redundant-private-delegate: error
