@@ -54,6 +54,14 @@ All notable changes to this project are documented here. The format follows
   | `ValueError` | `InvalidEventFilter` | `feature=` together with events that have no property |
   | `ValueError` | `InvalidBrokerUrl` | a broker URL without a host, with an unknown scheme or an invalid port |
 
+### Changed
+
+- Development checks run on Smelt 0.31.0 and its house policy. The project
+  policy keeps only what differs from that base, and the README, contributing
+  guide and vision now have word budgets with at most 60 words per paragraph.
+  Module names keep at most two name parts, and sibling modules imported
+  together must not share a filename prefix.
+
 ## [0.9.0] - 2026-12-20
 
 ### Added

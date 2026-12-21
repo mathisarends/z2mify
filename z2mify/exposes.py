@@ -173,12 +173,12 @@ for _model in (
 ):
     _model.model_rebuild()
 
-_EXPOSE: TypeAdapter[Expose] = TypeAdapter(Expose)
-_EXPOSES: TypeAdapter[list[Expose]] = TypeAdapter(list[Expose])
+_EXPOSE_ADAPTER: TypeAdapter[Expose] = TypeAdapter(Expose)
+_EXPOSES_ADAPTER: TypeAdapter[list[Expose]] = TypeAdapter(list[Expose])
 
 
 def parse_exposes(raw: Iterable[Any]) -> list[Expose]:
-    return _EXPOSES.validate_python(list(raw))
+    return _EXPOSES_ADAPTER.validate_python(list(raw))
 
 
 def salvage_exposes(
@@ -228,14 +228,14 @@ def _salvage(
     entry: object, on_malformed: Callable[[ValidationError], None]
 ) -> Expose | None:
     try:
-        return _EXPOSE.validate_python(entry)
+        return _EXPOSE_ADAPTER.validate_python(entry)
     except ValidationError as error:
         reason = error
     match entry:
         case {"features": list(features), **fields}:
             valid = salvage_exposes(features, on_malformed=on_malformed)
             try:
-                return _EXPOSE.validate_python({**fields, "features": valid})
+                return _EXPOSE_ADAPTER.validate_python({**fields, "features": valid})
             except ValidationError as error:
                 reason = error
     on_malformed(reason)
