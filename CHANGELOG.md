@@ -64,6 +64,11 @@ All notable changes to this project are documented here. The format follows
     `isinstance(..., dict)`, `copy.deepcopy()`, `pickle` or your own changes.
   - Nested JSON objects such as `payload["color"]` are still plain dicts shared
     by all handlers. Copy them before you change them.
+- `LightState.color` is a read-only mapping instead of a dict, for the same
+  reason: the `old` and `new` light states of a `ValueChanged` are shared by all
+  handlers. Now `event.new.color["x"] = 0.5` raises `TypeError`. Reading,
+  comparing, `model_dump()` and the JSON schema stay the same. Call
+  `dict(state.color)` where you need a real dict.
 
 ### Changed
 
