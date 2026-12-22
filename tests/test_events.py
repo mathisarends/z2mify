@@ -1,10 +1,10 @@
 import asyncio
 import logging
 from datetime import timedelta
-from typing import Any, assert_never, assert_type
+from typing import Any, Literal, assert_never, assert_type
 
 import pytest
-from pydantic import TypeAdapter
+from pydantic import JsonValue, TypeAdapter
 
 from tests.conftest import AT
 from z2mify import (
@@ -192,6 +192,65 @@ async def test_readings_use_the_exposed_keys_endpoints_and_values() -> None:
     battery = restored.reading(Battery)
     assert_type(battery, int | None)
     assert battery == 42
+
+
+async def test_a_handler_cannot_change_the_report_of_the_next_handler(
+    fake: FakeZ2M,
+) -> None:
+    refused: list[str] = []
+    received: list[AnyEvent] = []
+
+    def tamper(event: Any) -> None:
+        state = event.device_state
+        for shared in (event.payload, state.raw, state.values, state.updated_at):
+            try:
+                shared["battery"] = 0
+            except TypeError as error:
+                refused.append(str(error))
+
+    async with fake.client() as z2m:
+        z2m.on(StateReported, tamper, device=MOTION)
+        z2m.on(StateReported, received.append, device=MOTION)
+        await fake.report(MOTION, {"battery": 42})
+    (report,) = received
+    assert isinstance(report, StateReported)
+    assert len(refused) == 4
+    assert report.payload == {"battery": 42}
+    assert report.reading(Battery) == 42
+
+
+def test_read_only_payload_is_a_copy_that_serializes_and_matches_like_a_dict(
+    fake: FakeZ2M,
+) -> None:
+    decoder = Decoder()
+    (registry,) = fake.retained("zigbee2mqtt/bridge/devices")
+    decoder.feed(registry.topic, registry.payload, at=AT)
+    payload: dict[str, JsonValue] = {"contact": True, "color": {"x": 0.1}}
+    report = StateReported(at=AT, device=decoder.device(DOOR), payload=payload)
+    payload["contact"] = False
+    match report:
+        case StateReported(_, {"contact": contact}):
+            assert contact is True
+        case _:
+            pytest.fail("the payload no longer matches a mapping pattern")
+    expected = {"contact": True, "color": {"x": 0.1}}
+    assert type(report.model_dump()["payload"]) is dict
+    assert report.model_dump(mode="json")["payload"] == expected
+    restored = StateReported.model_validate_json(report.model_dump_json())
+    assert restored.payload == expected
+    assert restored.model_dump(mode="json") == report.model_dump(mode="json")
+
+
+@pytest.mark.parametrize("mode", ["validation", "serialization"])
+def test_read_only_payload_keeps_the_json_schema_of_an_object(
+    mode: Literal["validation", "serialization"],
+) -> None:
+    schema = StateReported.model_json_schema(mode=mode)
+    assert schema["properties"]["payload"] == {
+        "additionalProperties": {"$ref": "#/$defs/JsonValue"},
+        "title": "Payload",
+        "type": "object",
+    }
 
 
 async def test_reading_decodes_the_payload_independently_of_device_state(

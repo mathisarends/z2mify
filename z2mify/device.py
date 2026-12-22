@@ -60,7 +60,7 @@ from z2mify.capabilities import (
 from z2mify.errors import CapabilityNotSupported, InvalidCommand
 from z2mify.exposes import Expose, keyed, validate_write
 from z2mify.features import Feature
-from z2mify.live import LiveEntity, expect_reported
+from z2mify.live import LiveEntity, ReadOnlyMapping, expect_reported
 
 
 def identifies(identifier: str, device: Device) -> bool:
@@ -89,9 +89,9 @@ class DeviceType(StrEnum):
 class DeviceState(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    raw: dict[str, JsonValue]
-    values: dict[str, AnyReading]
-    updated_at: dict[str, datetime]
+    raw: ReadOnlyMapping[str, JsonValue]
+    values: ReadOnlyMapping[str, AnyReading]
+    updated_at: ReadOnlyMapping[str, datetime]
     available: bool | None
     last_seen: datetime | None
 

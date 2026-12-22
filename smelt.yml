@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.31.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.32.0/smelt.schema.json
 version: 4
 extends: [pkg:house_policy/base.yml]
 
@@ -93,6 +93,7 @@ tests:
 style:
   errors: {base: z2mify.errors.Z2MError, allow: [TypeError]}
   imports: {style: absolute}
+  discriminator_name: type
 
 ignore:
   - rule: visibility/foreign-private-access
@@ -109,4 +110,8 @@ rules:
   docs/missing-document-budget: error
   layout/duplicate-module-prefix: error
   layout/excess-module-name-parts: error
+  modeling/duplicate-str-enum: error
+  modeling/mutually-exclusive-boolean-parameters: error
   modeling/prefer-domain-exception: error
+  pydantic/mutable-field-in-frozen-model: error
+  typing/duplicate-annotated-type: error

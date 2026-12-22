@@ -4,9 +4,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Literal, Self
+from types import MappingProxyType
+from typing import Annotated, Any, Literal, Self, TypeVar
 
-from pydantic import JsonValue
+from pydantic import AfterValidator, JsonValue, WrapSerializer
 
 from z2mify.errors import CommandTimeout, Z2MError
 from z2mify.exposes import (
@@ -20,6 +21,14 @@ from z2mify.exposes import (
 type Expectation = Callable[[Any], bool]
 type Command = Literal["set", "get"]
 type Payload = dict[str, JsonValue]
+
+_Key = TypeVar("_Key")
+_Value = TypeVar("_Value")
+ReadOnlyMapping = Annotated[
+    Mapping[_Key, _Value],
+    AfterValidator(MappingProxyType),
+    WrapSerializer(lambda value, serialize: serialize(dict(value))),
+]
 
 _TOGGLE = "toggle"
 _STOP = "stop"
@@ -81,7 +90,7 @@ class LiveEntity:
 
     @classmethod
     def snapshot(
-        cls, name: str, raw: Payload, updated_at: Mapping[str, datetime]
+        cls, name: str, raw: Mapping[str, JsonValue], updated_at: Mapping[str, datetime]
     ) -> Self:
         live = cls(name)
         live._readings = {

@@ -3,7 +3,7 @@ import inspect
 import logging
 import weakref
 from collections import deque
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -45,7 +45,7 @@ from z2mify.capabilities import (
 )
 from z2mify.device import Device, DeviceState, Group, identifies
 from z2mify.errors import InvalidEventFilter
-from z2mify.live import LiveEntity
+from z2mify.live import LiveEntity, ReadOnlyMapping
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +133,7 @@ class StateReported(_DeviceEvent):
     __match_args__ = ("device", "payload")
 
     type: Literal[EventType.STATE_REPORTED] = EventType.STATE_REPORTED
-    payload: dict[str, JsonValue]
+    payload: ReadOnlyMapping[str, JsonValue]
     changed: tuple[str, ...] = ()
     retained: bool = False
 
@@ -190,7 +190,9 @@ class StateReported(_DeviceEvent):
         sensor = self.device.get(kind, endpoint)
         return sensor if sensor.key in self.payload else None
 
-    def _snapshot[C: Capability](self, capability: C, raw: dict[str, JsonValue]) -> C:
+    def _snapshot[C: Capability](
+        self, capability: C, raw: Mapping[str, JsonValue]
+    ) -> C:
         snapshot = LiveEntity.snapshot(
             self.device.name, raw, self.device_state.updated_at
         )
@@ -204,7 +206,7 @@ class Action(_DeviceEvent):
     action: str
     key: str = "action"
     endpoint: str | None = None
-    payload: dict[str, JsonValue]
+    payload: ReadOnlyMapping[str, JsonValue]
 
 
 _READING_MODELS: dict[type[Capability], type[BaseModel]] = {
