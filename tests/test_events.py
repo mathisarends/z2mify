@@ -39,6 +39,7 @@ from z2mify.testing import FakeZ2M, binary, numeric
 KLIMA = "arbeitszimmer/klima"
 MOTION = "arbeitszimmer/bewegung"
 DOOR = "flur/tuer"
+LAMP = "wohnzimmer/stehlampe"
 
 
 @pytest.fixture
@@ -217,6 +218,29 @@ async def test_a_handler_cannot_change_the_report_of_the_next_handler(
     assert len(refused) == 4
     assert report.payload == {"battery": 42}
     assert report.reading(Battery) == 42
+
+
+async def test_a_handler_cannot_change_the_light_color_of_the_next_handler(
+    fake: FakeZ2M,
+) -> None:
+    refused: list[str] = []
+    received: list[AnyEvent] = []
+
+    def tamper(event: Any) -> None:
+        try:
+            event.new.color["x"] = 0.9
+        except TypeError as error:
+            refused.append(str(error))
+
+    async with fake.client() as z2m:
+        z2m.on(ValueChanged, tamper, device=LAMP)
+        z2m.on(ValueChanged, received.append, device=LAMP)
+        await fake.report(LAMP, {"color": {"x": 0.3, "y": 0.4}})
+    (change,) = received
+    assert isinstance(change, ValueChanged)
+    assert isinstance(change.new, LightState)
+    assert len(refused) == 1
+    assert change.new.color == {"x": 0.3, "y": 0.4}
 
 
 def test_read_only_payload_is_a_copy_that_serializes_and_matches_like_a_dict(

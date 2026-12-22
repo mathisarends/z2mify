@@ -64,16 +64,23 @@ All notable changes to this project are documented here. The format follows
     `isinstance(..., dict)`, `copy.deepcopy()`, `pickle` or your own changes.
   - Nested JSON objects such as `payload["color"]` are still plain dicts shared
     by all handlers. Copy them before you change them.
+- `LightState.color` is a read-only mapping instead of a dict, for the same
+  reason: the `old` and `new` light states of a `ValueChanged` are shared by all
+  handlers. Now `event.new.color["x"] = 0.5` raises `TypeError`. Reading,
+  comparing, `model_dump()` and the JSON schema stay the same. Call
+  `dict(state.color)` where you need a real dict.
 
 ### Changed
 
-- Development checks run on Smelt 0.32.0 and its house policy. The project
+- Development checks run on Smelt 0.33.0 and its house policy. The project
   policy keeps only what differs from that base, and the README, contributing
   guide and vision now have word budgets with at most 60 words per paragraph.
   Module names keep at most two name parts, and sibling modules imported
   together must not share a filename prefix. Mutable collections in frozen
   models, duplicated enums or parameter types, exclusive boolean flags and union
-  discriminators not named `type` fail the check.
+  discriminators not named `type` fail the check. So do tests that import another
+  test module and methods that name their own class instead of `Self` as the
+  return type.
 
 ## [0.9.0] - 2026-12-20
 

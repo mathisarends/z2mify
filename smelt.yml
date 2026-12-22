@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.32.0/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.33.0/smelt.schema.json
 version: 4
 extends: [pkg:house_policy/base.yml]
 
@@ -108,10 +108,4 @@ rules:
   docs/excess-instruction-words: {severity: error, max: 350}
   docs/excess-paragraph-words: {severity: error, max: 60}
   docs/missing-document-budget: error
-  layout/duplicate-module-prefix: error
-  layout/excess-module-name-parts: error
-  modeling/duplicate-str-enum: error
-  modeling/mutually-exclusive-boolean-parameters: error
   modeling/prefer-domain-exception: error
-  pydantic/mutable-field-in-frozen-model: error
-  typing/duplicate-annotated-type: error

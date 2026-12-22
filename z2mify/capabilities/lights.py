@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, computed_field
 from z2mify.capabilities.capability import Capability, CapabilityType
 from z2mify.capabilities.values import is_number, is_on
 from z2mify.errors import InvalidCommand
-from z2mify.live import Expectation, expect_value
+from z2mify.live import Expectation, ReadOnlyMapping, expect_value
 
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 _DEVICE_ROUNDING_TOLERANCE = 2
@@ -38,7 +38,7 @@ class LightState(BaseModel):
     is_on: bool | None
     brightness: float | None
     color_temp: int | None
-    color: dict[str, JsonValue] | None
+    color: ReadOnlyMapping[str, JsonValue] | None
 
 
 class Light(Capability):
