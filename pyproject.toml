@@ -1,6 +1,6 @@
 [project]
 name = "z2mify"
-version = "0.9.0"
+version = "0.10.0"
 description = "Typed async Python client for Zigbee2MQTT"
 readme = "README.md"
 license = "MIT"
