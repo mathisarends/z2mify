@@ -54,13 +54,26 @@ All notable changes to this project are documented here. The format follows
   | `ValueError` | `InvalidEventFilter` | `feature=` together with events that have no property |
   | `ValueError` | `InvalidBrokerUrl` | a broker URL without a host, with an unknown scheme or an invalid port |
 
+- `StateReported.payload`, `Action.payload` and `DeviceState.raw`, `values` and
+  `updated_at` are read-only mappings instead of dicts. All handlers and streams
+  receive the same event, so a handler that changed one of them also changed the
+  report for the others. Now `event.payload["x"] = 1` raises `TypeError`.
+  - Reading, comparing with a dict, `match` patterns such as `{"action": str()}`,
+    `model_dump()` and the JSON schema stay the same.
+  - Call `dict(event.payload)` where you need a real dict: for `json.dumps()`,
+    `isinstance(..., dict)`, `copy.deepcopy()`, `pickle` or your own changes.
+  - Nested JSON objects such as `payload["color"]` are still plain dicts shared
+    by all handlers. Copy them before you change them.
+
 ### Changed
 
-- Development checks run on Smelt 0.31.0 and its house policy. The project
+- Development checks run on Smelt 0.32.0 and its house policy. The project
   policy keeps only what differs from that base, and the README, contributing
   guide and vision now have word budgets with at most 60 words per paragraph.
   Module names keep at most two name parts, and sibling modules imported
-  together must not share a filename prefix.
+  together must not share a filename prefix. Mutable collections in frozen
+  models, duplicated enums or parameter types, exclusive boolean flags and union
+  discriminators not named `type` fail the check.
 
 ## [0.9.0] - 2026-12-20
 

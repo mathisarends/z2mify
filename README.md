@@ -151,6 +151,10 @@ you can still get the light level when only motion was reported. Zigbee2MQTT
 can include cached readings in a new message. The `retained` flag identifies
 messages replayed by the broker.
 
+All handlers and streams share one event, so `payload` and `device_state` are
+read-only. Call `dict(report.payload)` for a copy you can change or pass to
+`json.dumps()`.
+
 Filter streams by `device`, `room`, `group` or `feature`. For callbacks,
 `unsubscribe = z2m.on(Occupancy, handler, room="hall")` accepts a regular
 or async function. Call `unsubscribe()` to stop listening.
