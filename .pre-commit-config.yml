@@ -23,6 +23,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^(pyproject\.toml|uv\.lock|\.python-version)$
+      - id: house-policy
+        name: House policy copies
+        entry: uv run --locked --no-sync house-policy sync --check
+        language: system
+        pass_filenames: false
+        files: ^(smelt\.base\.yml|ruff\.base\.toml|uv\.lock)$
       - id: ruff-check
         name: Ruff lint
         entry: uv run --locked --no-sync ruff check --fix --force-exclude
