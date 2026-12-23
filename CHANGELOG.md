@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Development checks run on Smelt 0.34.0. The shared Smelt and Ruff settings are
+  checked in as `smelt.base.yml` and `ruff.base.toml`, and a hook fails when a
+  copy was edited or is outdated.
+
 ## [0.10.0] - 2026-12-22
 
 ### Breaking

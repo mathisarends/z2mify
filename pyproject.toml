@@ -94,20 +94,13 @@ disallow_untyped_defs = false
 disallow_incomplete_defs = false
 
 [tool.ruff]
+extend = "ruff.base.toml"
 target-version = "py312"
-line-length = 88
 
 [tool.ruff.lint]
-select = [
-    "ASYNC", "B", "BLE", "C4", "E", "F", "I", "RUF", "SIM", "TID252", "UP",
-    # Readability: bounded complexity and canonical expressions.
-    "C90", "PLR0911", "PLR0912", "PLR0915", "PERF", "PIE", "RET",
-    # Imports at module scope and pathlib instead of os.path.
-    "PLC0415", "PTH",
-    # Interface hygiene: unused parameters and boolean flags passed by keyword.
-    "ARG", "FBT",
-    # Timestamps are timezone-aware and log calls format lazily.
-    "DTZ", "G", "LOG",
+extend-select = [
+    # Smelt checks the import style of the package, but not of the tests.
+    "TID252",
     # A library does not print.
     "T20",
 ]
@@ -115,15 +108,9 @@ select = [
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
 
-[tool.ruff.lint.per-file-ignores]
+[tool.ruff.lint.extend-per-file-ignores]
 # The debug command writes its report to stdout.
 "z2mify/cli.py" = ["T20"]
-# Fixtures requested for their side effects, pytest hook signatures and event
-# handler fakes have parameters a test does not read.
-"tests/*" = ["ARG", "E501"]
-
-[tool.ruff.lint.isort]
-combine-as-imports = true
 
 [tool.ty.environment]
 python-version = "3.12"
