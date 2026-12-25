@@ -23,12 +23,6 @@ repos:
         language: system
         pass_filenames: false
         files: ^(pyproject\.toml|uv\.lock|\.python-version)$
-      - id: house-policy
-        name: House policy copies
-        entry: uv run --locked --no-sync house-policy sync --check
-        language: system
-        pass_filenames: false
-        files: ^(smelt\.base\.yml|ruff\.base\.toml|uv\.lock)$
       - id: ruff-check
         name: Ruff lint
         entry: uv run --locked --no-sync ruff check --fix --force-exclude
@@ -40,7 +34,7 @@ repos:
         entry: uv run --locked --no-sync ruff format --force-exclude
         language: system
         require_serial: true
-        types_or: [python, pyi]
+        types_or: [python, pyi, markdown]
       - id: mypy
         name: mypy type check
         entry: uv run --locked --no-sync mypy
@@ -59,9 +53,10 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-      - id: smelt
-        name: Smelt architecture and conventions
-        entry: uv run --locked --no-sync smelt check --strict-coverage --fail-on warning --format concise
+      - id: smelt-verify
+        name: Smelt policy, Ruff, architecture and conventions
+        entry: uv run --locked --no-sync smelt verify
         language: system
         pass_filenames: false
         always_run: true
+        require_serial: true

@@ -29,8 +29,8 @@ uv run pytest
 
 `prek` runs Ruff (lint and format), mypy and ty (types), Pylint (control flow
 and overrides) and Smelt (architecture and conventions). `pyproject.toml` and
-`smelt.yml` configure them. `uv run house-policy sync` writes the shared
-`ruff.base.toml` and `smelt.base.yml`; never edit these.
+`smelt.yml` configure them. `uv run smelt policy sync` writes the shared
+`.smelt/base.yml` and `.smelt/ruff.toml`; never edit these.
 
 Before adding or moving a module, ask Smelt which layer and rules apply:
 

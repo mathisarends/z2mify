@@ -1,7 +1,7 @@
 # Repository conventions
 
-Use `uv run smelt context <path> --guide` for the rules that apply to a module.
-Run `uv run smelt check --strict-coverage --fail-on warning` after changing code or the policy.
+Run `uv run smelt check --changed` while editing and `uv run smelt verify` after
+changing code or the policy.
 
 - z2mify is access only: discovery, state, events and commands for
   Zigbee2MQTT. Presence logic, automations, persistence and CLIs for end users

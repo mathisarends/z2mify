@@ -360,15 +360,12 @@ class Registry:
                 (self._devices.get(normalize_ieee(m.ieee_address)), m.endpoint)
                 for m in entry.members
             ]
-            controls = shared_controls(
-                [
-                    _member_capabilities(record.device, endpoint)
-                    for record, endpoint in members
-                    if record is not None
-                ]
-                if all(d is not None for d, _ in members)
-                else []
-            )
+            known = [
+                _member_capabilities(record.device, endpoint)
+                for record, endpoint in members
+                if record is not None
+            ]
+            controls = shared_controls(known if len(known) == len(members) else [])
             group = Group(
                 name=entry.friendly_name,
                 id=group_id,

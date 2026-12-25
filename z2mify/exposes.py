@@ -269,7 +269,9 @@ def _validate_numeric(expose: NumericExpose, value: JsonValue) -> None:
     if isinstance(value, float) and not isfinite(value):
         raise InvalidCommand(f"{expose.key!r} expects a finite number")
     low, high = expose.value_min, expose.value_max
-    if (low is not None and value < low) or (high is not None and value > high):
+    below_range = low is not None and value < low
+    above_range = high is not None and value > high
+    if below_range or above_range:
         raise InvalidCommand(
             f"{expose.key!r} must be within [{low}, {high}], got {value}"
         )
