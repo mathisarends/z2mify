@@ -117,11 +117,11 @@ class Light(Capability):
         if brightness is not None:
             key, raw = self._brightness_payload(brightness)
             payload[key] = raw
-            expect[key] = _near(raw)
+            expect[key] = _near(raw, _DEVICE_ROUNDING_TOLERANCE)
         if color_temp is not None:
             key, mired = self._color_temp_payload(color_temp)
             payload[key] = mired
-            expect[key] = _near(mired)
+            expect[key] = _near(mired, _DEVICE_ROUNDING_TOLERANCE)
         if color is not None:
             key, value = self._color_payload(color)
             payload[key] = value
@@ -188,30 +188,25 @@ def _swap_kelvin_and_mired(color_temp: float) -> int:
     return round(_KELVIN_TIMES_MIRED / color_temp)
 
 
-def _near(wanted: int) -> Expectation:
-    return lambda actual: (
-        is_number(actual) and abs(actual - wanted) <= _DEVICE_ROUNDING_TOLERANCE
-    )
-
-
 def _expect_color(color: ColorValue) -> Expectation:
     x, y = _hex_to_wide_rgb_d65_xy(color) if isinstance(color, str) else color
+    near_x = _near(x, _XY_TOLERANCE)
+    near_y = _near(y, _XY_TOLERANCE)
 
     def matches(actual: object) -> bool:
         match actual:
             case {"x": int() | float() as actual_x, "y": int() | float() as actual_y}:
-                return (
-                    is_number(actual_x)
-                    and is_number(actual_y)
-                    and abs(actual_x - x) <= _XY_TOLERANCE
-                    and abs(actual_y - y) <= _XY_TOLERANCE
-                )
+                return near_x(actual_x) and near_y(actual_y)
             case {"hex": str(reported)} if isinstance(color, str):
                 return reported.lower() == color.lower()
             case _:
                 return False
 
     return matches
+
+
+def _near(wanted: float, tolerance: float) -> Expectation:
+    return lambda actual: is_number(actual) and abs(actual - wanted) <= tolerance
 
 
 class _Chromaticity(NamedTuple):

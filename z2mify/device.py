@@ -230,12 +230,9 @@ class Device(_Controllable):
 
     @property
     def usable(self) -> bool:
-        return (
-            not self.is_coordinator
-            and self.supported
-            and self.interview_completed
-            and not self.disabled
-        )
+        if self.is_coordinator:
+            return False
+        return self.supported and self.interview_completed and not self.disabled
 
     @computed_field
     @property
