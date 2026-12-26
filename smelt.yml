@@ -94,13 +94,6 @@ style:
   imports: {style: absolute}
   discriminator_name: type
 
-ignore:
-  - rule: visibility/foreign-private-access
-    paths: [z2mify/registry.py]
-    reason: >-
-      The registry builds devices and groups and binds their live state and
-      endpoint metadata. Device keeps these private so consumers cannot replace them.
-
 rules:
   docs/excess-instruction-words: {max: 350}
   docs/excess-paragraph-words: {max: 60}

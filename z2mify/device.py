@@ -11,7 +11,7 @@ from datetime import datetime
 from enum import StrEnum
 from functools import cached_property
 from itertools import chain
-from typing import Annotated, overload
+from typing import Annotated, Self, overload
 
 from pydantic import (
     AfterValidator,
@@ -103,6 +103,12 @@ class _Controllable(BaseModel):
     capabilities: tuple[AnyCapability, ...] = ()
 
     _live: LiveEntity = PrivateAttr(default_factory=lambda: LiveEntity(""))
+
+    def bound(self, live: LiveEntity) -> Self:
+        self._live = live
+        for capability in self._all_capabilities():
+            capability.bound(live)
+        return self
 
     @property
     def state(self) -> DeviceState:
@@ -207,8 +213,6 @@ class Device(_Controllable):
     disabled: bool = False
     raw_features: tuple[RawFeature, ...] = ()
     exposes: tuple[Expose, ...] = ()
-
-    _endpoint_names: dict[str, str] = PrivateAttr(default_factory=dict)
 
     @property
     def features(self) -> dict[str, Feature]:
