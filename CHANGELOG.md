@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- Development checks run on Smelt 0.36.0 and its Smelt Policy. The shared Smelt
+- Development checks run on Smelt 0.37.0 and its Smelt Policy. The shared Smelt
   and Ruff settings are checked in as `.smelt/base.yml` and `.smelt/ruff.toml`,
   and `smelt verify` fails when a copy was edited or is outdated.
 
