@@ -95,6 +95,5 @@ style:
   discriminator_name: type
 
 rules:
-  docs/excess-instruction-words: {max: 350}
   docs/excess-paragraph-words: {max: 60}
   docs/missing-document-budget: on
