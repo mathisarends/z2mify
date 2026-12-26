@@ -48,6 +48,13 @@ _MAX_REPORTS_OF_UNKNOWN_NAMES = 1024
 class _RegisteredDevice:
     device: Device
     entry: BridgeDevice
+    live: LiveEntity
+
+
+@dataclass(frozen=True, slots=True)
+class _RegisteredGroup:
+    group: Group
+    live: LiveEntity
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -87,10 +94,9 @@ class Registry:
         self._commander = commander
         self._rooms = rooms
         self._devices: dict[str, _RegisteredDevice] = {}
-        self._groups: dict[int, Group] = {}
+        self._groups: dict[int, _RegisteredGroup] = {}
         self._group_entries: dict[int, BridgeGroup] = {}
-        self._group_live: dict[int, LiveEntity] = {}
-        self._by_name: dict[str, Device | Group] = {}
+        self._by_name: dict[str, _RegisteredDevice | _RegisteredGroup] = {}
         self._pending: deque[_PendingState | _PendingAvailability] = deque(
             maxlen=_MAX_REPORTS_OF_UNKNOWN_NAMES
         )
@@ -109,7 +115,8 @@ class Registry:
 
     @property
     def groups(self) -> list[Group]:
-        return sorted(self._groups.values(), key=lambda g: g.name)
+        groups = (record.group for record in self._groups.values())
+        return sorted(groups, key=lambda g: g.name)
 
     def device(self, name: str | None = None, *, ieee: str | None = None) -> Device:
         if (name is None) == (ieee is None):
@@ -119,10 +126,10 @@ class Registry:
             if found is None:
                 raise DeviceNotFound(f"No device with IEEE address {ieee!r}")
             return found.device
-        entity = self._by_name.get(name) if name is not None else None
-        if not isinstance(entity, Device):
+        record = self._by_name.get(name) if name is not None else None
+        if not isinstance(record, _RegisteredDevice):
             raise DeviceNotFound(f"No device named {name!r}")
-        return entity
+        return record.device
 
     def group(self, name: str) -> Group:
         found = self.find_group(name)
@@ -131,8 +138,8 @@ class Registry:
         return found
 
     def find_group(self, name: str) -> Group | None:
-        entity = self._by_name.get(name)
-        return entity if isinstance(entity, Group) else None
+        record = self._by_name.get(name)
+        return record.group if isinstance(record, _RegisteredGroup) else None
 
     def rooms(self) -> list[str]:
         rooms = {
@@ -160,7 +167,7 @@ class Registry:
 
         events = _registry_changes(self._devices, devices, at)
         for ieee in self._devices.keys() - devices.keys():
-            self._devices[ieee].device._live.detach()
+            self._devices[ieee].live.detach()
 
         self._devices = devices
         self.devices_loaded = True
@@ -181,8 +188,8 @@ class Registry:
             groups[parsed.id] = parsed
         if entries and not groups:
             return []
-        for group_id in set(self._group_live) - set(groups):
-            self._group_live.pop(group_id).detach()
+        for group_id in self._groups.keys() - groups.keys():
+            self._groups[group_id].live.detach()
         self._group_entries = groups
         self.groups_loaded = True
         self._rebuild_groups()
@@ -196,26 +203,26 @@ class Registry:
                 f"Expected a JSON object, got {type(payload).__name__}"
             )
         _validate_state_numbers(payload)
-        entity = self._by_name.get(name)
-        if entity is None:
+        record = self._by_name.get(name)
+        if record is None:
             self._pending.append(
                 _PendingState(
                     name=name, payload=dict(payload), at=at, retained=retained
                 )
             )
             return []
-        live = entity._live
-        if not isinstance(entity, Device):
-            live.merge(payload, at)
+        if isinstance(record, _RegisteredGroup):
+            record.live.merge(payload, at)
             return []
-        touched = [c for c in _capabilities(entity) if set(c.keys) & payload.keys()]
+        device = record.device
+        touched = [c for c in _capabilities(device) if set(c.keys) & payload.keys()]
         before = [c.value for c in touched]
-        live.merge(payload, at)
-        state = entity.state
+        record.live.merge(payload, at)
+        state = device.state
         changes: list[ValueChanged[Any]] = [
             ValueChanged(
                 at=at,
-                device=entity,
+                device=device,
                 device_state=state,
                 capability=c,
                 old=old,
@@ -227,7 +234,7 @@ class Registry:
         ]
         report = StateReported(
             at=at,
-            device=entity,
+            device=device,
             device_state=state,
             payload=payload,
             changed=tuple(dict.fromkeys(c.capability.name for c in changes)),
@@ -269,19 +276,18 @@ class Registry:
         return events
 
     def _set_availability(self, report: _PendingAvailability) -> list[AnyEvent]:
-        entity = self._by_name.get(report.name)
-        if entity is None:
+        record = self._by_name.get(report.name)
+        if record is None:
             self._pending.append(report)
             return []
-        live = entity._live
-        if live.available == report.available:
+        if record.live.available == report.available:
             return []
-        live.available = report.available
-        if isinstance(entity, Device):
+        record.live.available = report.available
+        if isinstance(record, _RegisteredDevice):
             return [
                 AvailabilityChanged(
                     at=report.at,
-                    device=entity,
+                    device=record.device,
                     available=report.available,
                     retained=report.retained,
                 )
@@ -303,12 +309,12 @@ class Registry:
         if known is not None and known.entry == parsed:
             return known
         live = (
-            known.device._live
+            known.live
             if known is not None
             else LiveEntity(parsed.friendly_name, self._commander)
         )
         device = self._build_device(parsed, ieee, live)
-        return _RegisteredDevice(device, parsed)
+        return _RegisteredDevice(device, parsed, live)
 
     def _build_device(
         self, parsed: BridgeDevice, ieee: str, live: LiveEntity
@@ -334,34 +340,30 @@ class Registry:
             supported=parsed.supported,
             interview_completed=parsed.interview_completed,
             disabled=parsed.disabled,
-            capabilities=tuple(c.bound(live) for c in capabilities),
-            raw_features=tuple(r.bound(live) for r in raw),
+            capabilities=tuple(capabilities),
+            raw_features=tuple(raw),
             exposes=tuple(exposes),
         )
-        device._live = live
-        device._endpoint_names = {
-            key: endpoint.name
-            for key, endpoint in parsed.endpoints.items()
-            if endpoint.name is not None
-        }
+        device.bound(live)
         room = resolve_room(device, self._rooms)
         return device.model_copy(update={"room": room}) if room else device
 
     def _rebuild_groups(self) -> None:
-        groups: dict[int, Group] = {}
+        groups: dict[int, _RegisteredGroup] = {}
         for group_id, entry in self._group_entries.items():
-            live = self._group_live.get(group_id)
-            if live is None:
-                live = self._group_live[group_id] = LiveEntity(
-                    entry.friendly_name, self._commander
-                )
+            registered = self._groups.get(group_id)
+            live = (
+                registered.live
+                if registered is not None
+                else LiveEntity(entry.friendly_name, self._commander)
+            )
             live.name = entry.friendly_name
             members = [
                 (self._devices.get(normalize_ieee(m.ieee_address)), m.endpoint)
                 for m in entry.members
             ]
             known = [
-                _member_capabilities(record.device, endpoint)
+                _member_capabilities(record, endpoint)
                 for record, endpoint in members
                 if record is not None
             ]
@@ -373,13 +375,12 @@ class Registry:
                     GroupMember(ieee=m.ieee_address, endpoint=m.endpoint)
                     for m in entry.members
                 ),
-                capabilities=tuple(c.bound(live) for c in controls),
+                capabilities=tuple(controls),
             )
-            group._live = live
-            groups[group_id] = group
+            groups[group_id] = _RegisteredGroup(group.bound(live), live)
         self._groups = groups
-        groups_by_name = {g.name: g for g in groups.values()}
-        devices_by_name = {r.device.name: r.device for r in self._devices.values()}
+        groups_by_name = {r.group.name: r for r in groups.values()}
+        devices_by_name = {r.device.name: r for r in self._devices.values()}
         self._by_name = {**groups_by_name, **devices_by_name}
 
 
@@ -461,12 +462,13 @@ def _capabilities(device: Device) -> list[AnyCapability]:
 
 
 def _member_capabilities(
-    device: Device, endpoint: int | str | None
+    record: _RegisteredDevice, endpoint: int | str | None
 ) -> tuple[Capability, ...]:
+    device = record.device
     if endpoint is None:
         return device.capabilities
     key = str(endpoint)
-    name = device._endpoint_names.get(key, key)
+    name = record.entry.endpoint_name(key)
     specific = tuple(c for c in device.capabilities if c.endpoint in (key, name))
     overridden = {c.type for c in specific}
     return specific + tuple(

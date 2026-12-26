@@ -104,15 +104,10 @@ class _DeviceEvent(Event):
         live.last_seen = state.last_seen
         device = self.device.model_copy(
             update={
-                "capabilities": tuple(
-                    c.model_copy().bound(live) for c in self.device.capabilities
-                ),
-                "raw_features": tuple(
-                    c.model_copy().bound(live) for c in self.device.raw_features
-                ),
+                "capabilities": tuple(c.model_copy() for c in self.device.capabilities),
+                "raw_features": tuple(c.model_copy() for c in self.device.raw_features),
             }
-        )
-        device._live = live
+        ).bound(live)
         snapshots: dict[str, BaseModel] = {"device": device}
         if isinstance(self, ValueChanged):
             snapshots["capability"] = self.capability.model_copy().bound(live)

@@ -29,6 +29,10 @@ class BridgeDevice(BaseModel):
     endpoints: dict[str, BridgeEndpoint] = Field(default_factory=dict)
     definition: BridgeDefinition | None = None
 
+    def endpoint_name(self, key: str) -> str:
+        endpoint = self.endpoints.get(key)
+        return key if endpoint is None or endpoint.name is None else endpoint.name
+
 
 class BridgeGroupMember(BaseModel):
     model_config = ConfigDict(extra="ignore")

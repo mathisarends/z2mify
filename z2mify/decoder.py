@@ -12,6 +12,7 @@ from z2mify.rooms import RoomResolver
 
 logger = logging.getLogger(__name__)
 
+_BRIDGE_PREFIX = "bridge/"
 _AVAILABILITY_SUFFIX = "/availability"
 _COMMANDS: tuple[Command, ...] = get_args(Command.__value__)
 
@@ -90,35 +91,36 @@ class Decoder:
             *events,
         ]
 
-    def _route(  # noqa: PLR0911 -- one flat branch per topic kind, in priority order
+    def _route(
         self, relative: str, payload: bytes, at: datetime, *, retained: bool
     ) -> list[AnyEvent]:
+        if relative.startswith(_BRIDGE_PREFIX):
+            return self._route_bridge(relative, payload, at)
         registry = self._registry
-        if relative == BridgeTopic.DEVICES:
-            return registry.apply_devices(json.loads(payload), at)
-        if relative == BridgeTopic.GROUPS:
-            return registry.apply_groups(json.loads(payload))
-        if relative == BridgeTopic.STATE:
-            return self._set_bridge_state(_availability(payload), at)
-        if relative.startswith("bridge/"):
-            return []
-        if registry.is_known(relative):
-            return registry.apply_state(
-                relative, json.loads(payload), at, retained=retained
-            )
-        if relative.endswith(_AVAILABILITY_SUFFIX):
-            name = relative.removesuffix(_AVAILABILITY_SUFFIX)
-            return registry.apply_availability(
-                name, _availability(payload), at, retained=retained
-            )
-        if any(
-            relative.endswith(f"/{command}") or f"/{command}/" in relative
-            for command in _COMMANDS
-        ):
-            return []
+        if not registry.is_known(relative):
+            if relative.endswith(_AVAILABILITY_SUFFIX):
+                name = relative.removesuffix(_AVAILABILITY_SUFFIX)
+                return registry.apply_availability(
+                    name, _availability(payload), at, retained=retained
+                )
+            if _is_command(relative):
+                return []
         return registry.apply_state(
             relative, json.loads(payload), at, retained=retained
         )
+
+    def _route_bridge(
+        self, relative: str, payload: bytes, at: datetime
+    ) -> list[AnyEvent]:
+        match relative:
+            case BridgeTopic.DEVICES:
+                return self._registry.apply_devices(json.loads(payload), at)
+            case BridgeTopic.GROUPS:
+                return self._registry.apply_groups(json.loads(payload))
+            case BridgeTopic.STATE:
+                return self._set_bridge_state(_availability(payload), at)
+            case _:
+                return []
 
     def _set_bridge_state(self, payload: object, at: datetime) -> list[AnyEvent]:
         online = parse_availability(payload)
@@ -128,6 +130,13 @@ class Decoder:
             return []
         self._bridge_online = online
         return [BridgeStateChanged(at=at, online=online)]
+
+
+def _is_command(relative: str) -> bool:
+    return any(
+        relative.endswith(f"/{command}") or f"/{command}/" in relative
+        for command in _COMMANDS
+    )
 
 
 def _availability(payload: bytes) -> Any:
