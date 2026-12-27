@@ -381,7 +381,6 @@ class _FakeSession(Session):
 def light(
     *,
     brightness: bool = True,
-    # smelt: ignore[modeling/anonymous-tuple-record] -- With a NamedTuple, type checkers reject `color_temp=(150, 500)`.
     color_temp: tuple[int, int] | None = (153, 500),
     color: bool = False,
 ) -> Payload:

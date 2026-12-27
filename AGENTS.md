@@ -1,6 +1,6 @@
 # Repository conventions
 
-Run `uv run smelt check --changed` while editing and `uv run smelt verify` after
+Run `uv run smelt check --changed` while editing and `uv run smelt check` after
 changing code or the policy.
 
 - z2mify is access only: discovery, state, events and commands for
