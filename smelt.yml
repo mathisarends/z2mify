@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.38.0/docs/schema/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.39.0/docs/schema/smelt.schema.json
 version: 5
 extends: [.smelt/base.yml]
 
@@ -97,3 +97,5 @@ style:
 rules:
   docs/excess-paragraph-words: {max: 60}
   docs/missing-document-budget: on
+  layout/forbidden-nested-class: on
+  layout/misplaced-local-helper: on
