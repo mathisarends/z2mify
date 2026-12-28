@@ -215,16 +215,17 @@ class _Chromaticity(NamedTuple):
 
 
 def _hex_to_wide_rgb_d65_xy(color: str) -> _Chromaticity:
-    def linear(channel: int) -> float:
-        value = channel / 255
-        return ((value + 0.055) / 1.055) ** 2.4 if value > 0.04045 else value / 12.92
-
-    red, green, blue = map(linear, bytes.fromhex(color[1:]))
+    red, green, blue = map(_linearize_srgb, bytes.fromhex(color[1:]))
     x = 0.664511 * red + 0.154324 * green + 0.162028 * blue
     y = 0.283881 * red + 0.668433 * green + 0.047685 * blue
     z = 0.000088 * red + 0.072310 * green + 0.986039 * blue
     total = x + y + z
     return _Chromaticity(x / total, y / total) if total else _Chromaticity(0.0, 0.0)
+
+
+def _linearize_srgb(channel: int) -> float:
+    value = channel / 255
+    return ((value + 0.055) / 1.055) ** 2.4 if value > 0.04045 else value / 12.92
 
 
 def _add_transition(payload: dict[str, JsonValue], transition: float | None) -> None:
