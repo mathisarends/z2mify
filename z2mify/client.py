@@ -325,25 +325,32 @@ class Z2M(Commander):
 
     def _handle(self, message: Message) -> None:
         if message.topic == self._sync_topic:
-            if message.retain:
-                return
-            if point := self._pending_syncs.get(message.payload):
-                self._echo_received = True
-                point.echoed.set()
-                return
-            ends_own_retained_burst = message.payload == self._replay_marker
-            if not ends_own_retained_burst:
-                return
+            self._handle_sync_echo(message)
+            return
+        events = self._decoder.feed(
+            message.topic,
+            message.payload,
+            at=self._clock(),
+            retained=message.retain,
+        )
+        self._publish(events)
+        self._update_readiness()
+
+    def _handle_sync_echo(self, message: Message) -> None:
+        if message.retain:
+            return
+        if point := self._pending_syncs.get(message.payload):
             self._echo_received = True
-            self._finish_replay()
-        else:
-            events = self._decoder.feed(
-                message.topic,
-                message.payload,
-                at=self._clock(),
-                retained=message.retain,
-            )
-            self._publish(events)
+            point.echoed.set()
+            return
+        ends_own_retained_burst = message.payload == self._replay_marker
+        if not ends_own_retained_burst:
+            return
+        self._echo_received = True
+        self._finish_replay()
+        self._update_readiness()
+
+    def _update_readiness(self) -> None:
         decoder = self._decoder
         if decoder.devices_loaded:
             self._loaded.set()
