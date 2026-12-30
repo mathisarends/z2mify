@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.40.0/docs/schema/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.41.0/docs/schema/smelt.schema.json
 version: 5
 extends: [.smelt/base.yml]
 
@@ -8,13 +8,6 @@ project:
   test_roots: [tests]
 
 architecture:
-  importers:
-    aiomqtt:
-      only: [z2mify.transport]
-      reason: The MQTT adapter owns all broker-specific code.
-    z2mify.transport:
-      only: [z2mify.client, z2mify.testing]
-      reason: The client manages broker I/O and the fake implements the same transport contract.
   packages:
     library:
       match: z2mify
@@ -35,47 +28,36 @@ architecture:
       symbols:
         '.':
           z2mify.cli: [Capability, NumericSensor]
+  layer_root: z2mify
   layers:
-    errors:
-      modules: [z2mify.errors]
-    protocol:
-      modules: [z2mify.exposes, z2mify.live]
-      may_depend_on: [errors]
-      third_party: {allow: [pydantic]}
+    errors: []
+    protocol: [errors]
+    model: [errors, protocol]
+    registry: [errors, protocol, model]
+    decoder: [errors, protocol, model, registry]
+    transport: [errors]
+    client: [errors, protocol, model, decoder, transport]
+    testing: [errors, protocol, transport, client]
+    cli: [errors, model, client]
+    api: [errors, protocol, model, decoder, client]
+  layer_modules:
+    protocol: [z2mify.exposes, z2mify.live]
     model:
-      modules:
-        - z2mify.capabilities
-        - z2mify.device
-        - z2mify.events
-        - z2mify.features
-        - z2mify.rooms
-      may_depend_on: [errors, protocol]
-      third_party: {allow: [pydantic]}
-    registry:
-      modules: [z2mify.bridge, z2mify.registry]
-      may_depend_on: [errors, protocol, model]
-      third_party: {allow: [pydantic]}
-    decoder:
-      modules: [z2mify.decoder]
-      may_depend_on: [errors, protocol, model, registry]
-    transport:
-      modules: [z2mify.transport]
-      may_depend_on: [errors]
-      third_party: {allow: [aiomqtt]}
-    client:
-      modules: [z2mify.client]
-      may_depend_on: [errors, protocol, model, decoder, transport]
-      third_party: {allow: [pydantic]}
-    testing:
-      modules: [z2mify.testing]
-      may_depend_on: [errors, protocol, transport, client]
-    cli:
-      modules: [z2mify.cli, z2mify.__main__]
-      may_depend_on: [errors, model, client]
-      third_party: {allow: [pydantic]}
-    api:
-      modules: [z2mify]
-      may_depend_on: [errors, protocol, model, decoder, client]
+      - z2mify.capabilities
+      - z2mify.device
+      - z2mify.events
+      - z2mify.features
+      - z2mify.rooms
+    registry: [z2mify.bridge]
+    cli: [z2mify.__main__]
+    api: [z2mify]
+  third_party:
+    protocol: [pydantic]
+    model: [pydantic]
+    registry: [pydantic]
+    transport: [aiomqtt]
+    client: [pydantic]
+    cli: [pydantic]
 
 docs:
   markdown: [README.md, CONTRIBUTING.md, VISION.md]
