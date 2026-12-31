@@ -143,7 +143,7 @@ def find_default[C: Capability](
 
 
 def _shared_light(lights: Sequence[Light]) -> Light:
-    # smelt: ignore-next[layout/misplaced-local-helper] -- The module is at its limit of 12 private definitions.
+    # smelt: ignore[layout/misplaced-local-helper] -- The module is at its limit of 12 private definitions.
     def common_range(ranges: list[ValueRange | None]) -> ValueRange | None:
         if any(r is None for r in ranges):
             return None

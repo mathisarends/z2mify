@@ -7,15 +7,15 @@
 
 A typed, async Python client for [Zigbee2MQTT](https://www.zigbee2mqtt.io/).
 Find every temperature sensor, dim a group of lights or listen for a button
-press. z2mify learns what each device can do from Zigbee2MQTT.
+press.
 
 ## Quickstart
 
-You'll need Python 3.12+ and access to the MQTT broker Zigbee2MQTT uses.
-Install with `uv add z2mify` or `pip install z2mify`.
+You need Python 3.12+ and Zigbee2MQTT's MQTT broker, here `homeserver`.
 
-Replace `homeserver` with your broker's hostname. This prints the latest
-reading from each temperature sensor, then watches for changes.
+```bash
+uv add z2mify  # or: pip install z2mify
+```
 
 ```python
 import asyncio
@@ -42,17 +42,20 @@ office/climate 21.5 °C
 office/climate changed from 21.5 to 22.0
 ```
 
-On Windows, use `asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)`
-for the last line.
+On Windows, end with
+`asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)`.
 
-To see the names and capabilities on your own network, run
-`uvx z2mify devices --url mqtt://homeserver`. Try the next examples inside
-the `async with` block, using your own device and group names.
+List your own devices and their capabilities:
+
+```bash
+uvx z2mify devices --url mqtt://homeserver
+```
+
+The next examples run inside the `async with` block.
 
 ## Find devices and read their state
 
-A single sensor can measure temperature, humidity and air quality. Select
-devices by any combination of those capabilities, across brands and models.
+Select devices by capability, across brands and models.
 
 ```python
 from z2mify import CO2, Humidity
@@ -62,30 +65,24 @@ for sensor in office.with_capability(CO2).with_capability(Humidity):
     print(sensor.name, sensor.co2.value, sensor.co2.unit, sensor.humidity.value)
 ```
 
-By default, the part before the first `/` in `office/climate` gives the room.
-For other naming schemes, pass `rooms={"desk_sensor": "office"}` to `Z2M`.
-You can also look up a device by IEEE address to keep finding it after a
-rename, e.g. `z2m.device(ieee="0x00158d0000000002")`.
+The part before the first `/` in `office/climate` is the room. For other names,
+pass `rooms={"desk_sensor": "office"}` to `Z2M`.
 
 ```python
 from z2mify import Battery
 
 sensor = z2m.device("office/climate")
+sensor = z2m.device(ieee="0x00158d0000000002")  # still works after a rename
 print(sensor.temperature.value, sensor.temperature.updated_at)
 if sensor.has(Battery):
     print(sensor.battery.value)
 ```
 
-Reads are local. z2mify merges each report into the last known state, so a
-battery update leaves the temperature intact. A reading starts as `None`
-until the broker replays a retained value or the device reports one.
-`await sensor.refresh()` requests an update from devices that support it.
-Sleeping sensors may only report when they wake up.
+Reads return the last known state, or `None` before the first report.
+`await sensor.refresh()` requests an update if the device supports it. Sleeping
+sensors may only report when they wake up.
 
 ## Control devices and groups
-
-Fade a desk lamp to 60% brightness and warm white over two seconds, or turn
-off a whole Zigbee2MQTT group at once.
 
 ```python
 lamp = z2m.device("office/desk-lamp").light
@@ -93,8 +90,8 @@ await lamp.turn_on(brightness=0.6, color_temp=2700, transition=2)
 await z2m.group("downstairs").light.turn_off()
 ```
 
-Brightness runs from 0 to 1. Colour temperature is in Kelvin. Groups support
-the light and switch controls their members share.
+Brightness runs from 0 to 1, colour temperature is in Kelvin. Groups support
+the light and switch controls all members share.
 
 ```python
 await z2m.device("office/desk-plug").switch.off(confirm=True)
@@ -104,37 +101,24 @@ await z2m.device("office/fan").fan.set_mode("auto")
 print(z2m.device("office/door").lock.lock_state)
 ```
 
-Use the plural form to pick an endpoint, like the west blind above or
-`wall.switches["left"]`. Each device advertises its own modes, units and limits.
-
-Commands normally return after publishing. With `confirm=True`, z2mify
-waits for a matching state report. If none arrives within
-`Timing.command_timeout_seconds` (five by default), it raises `CommandTimeout`.
-For a lock or blind, check the device's feedback to see whether it finished moving.
-
-A value the device doesn't accept raises `InvalidCommand` before anything is
-published. Like every error z2mify defines, it is a `Z2MError`.
+With `confirm=True`, a command waits for a matching state report and raises
+`CommandTimeout` after five seconds. The report doesn't prove that a lock or
+blind finished moving. Values the device doesn't accept raise `InvalidCommand`
+before publishing. Every z2mify error is a `Z2MError`.
 
 ## Listen for events
 
-### Button presses
-
-Press the same button twice and you get two `Action` events, even if both
-say `single`. Replaying an old MQTT message on reconnect won't trigger a press.
+Every button press is an `Action`. Messages replayed on reconnect are not.
 
 ```python
 from z2mify import Action
 
 async for event in z2m.events(Action, room="office"):
     if isinstance(event, Action):
-        print(event.device.name, event.action)
+        print(event.device.name, event.action)  # "single", even twice in a row
 ```
 
-### Motion and light levels
-
-A motion sensor might send `true` three times in a row.
-`z2m.events(Occupancy)` tells you when the value changes.
-Use `StateReported` to see all three reports.
+`z2m.events(Occupancy)` yields changes, `StateReported` every report.
 
 ```python
 from z2mify import Illuminance, Occupancy, StateReported
@@ -146,24 +130,24 @@ async for report in z2m.events(StateReported, device="hall/motion"):
         print("Motion in the hall. Last light reading:", report.value(Illuminance))
 ```
 
-`reading()` looks in this message. `value()` includes earlier readings, so
-you can still get the light level when only motion was reported. Zigbee2MQTT
-can include cached readings in a new message. The `retained` flag identifies
-messages replayed by the broker.
+`reading()` looks in this message, `value()` also in earlier ones. `retained`
+marks broker replays, but any message can contain readings Zigbee2MQTT cached.
+Payloads are read-only. Copy them with `dict(report.payload)`, also for
+`json.dumps()`.
 
-All handlers and streams share one event, so `payload`, `device_state` and
-`LightState.color` are read-only. Call `dict(report.payload)` for a copy you can
-change or pass to `json.dumps()`.
+Filter by `device`, `room`, `group` or `feature`, also for callbacks:
 
-Filter streams by `device`, `room`, `group` or `feature`. For callbacks,
-`unsubscribe = z2m.on(Occupancy, handler, room="hall")` accepts a regular
-or async function. Call `unsubscribe()` to stop listening.
+```python
+unsubscribe = z2m.on(Occupancy, handler, room="hall")  # regular or async handler
+reports = z2m.events(feature="offset")  # every report with this property
+changes = z2m.events(ValueChanged, feature="offset")
+```
 
 ## Work with individual properties
 
-A thermostat may offer a calibration setting alongside its usual controls.
-Use the property name from [Zigbee2MQTT's exposes](https://www.zigbee2mqtt.io/guide/usage/exposes.html)
-to inspect or change it in the device's own units.
+Use the name from
+[Zigbee2MQTT's exposes](https://www.zigbee2mqtt.io/guide/usage/exposes.html)
+and the device's own units.
 
 ```python
 thermostat = z2m.device("office/thermostat")
@@ -176,44 +160,35 @@ if thermostat.has_feature("offset"):
         await offset.set(0.5)
 ```
 
-Use `z2m.events(feature="offset")` for every report containing that key,
-or `z2m.events(ValueChanged, feature="offset")` for changes to the value.
-
 ## Keep a service connected
 
-Entering `async with Z2M(...)` waits for the device list. If your service can
-start before the broker, set `ready_timeout_seconds=None` to keep retrying.
-`Timing` also holds the command and sync timeouts and the reconnect delays.
-
-Use `mqtts://` for TLS and set `base_topic` if you changed it in Zigbee2MQTT.
-Pass `Credentials` if your broker needs a login; they take precedence over a
-username or password in the URL.
+z2mify reconnects automatically. `Timing` holds all timeouts and reconnect
+delays, and `Credentials` override a login in the URL.
 
 ```python
 from z2mify import Credentials, Timing
 
 async with Z2M(
-    "mqtts://homeserver",
+    "mqtts://homeserver",  # TLS
+    base_topic="zigbee2mqtt",  # as configured in Zigbee2MQTT
     credentials=Credentials(username="z2mify", password=broker_password),
+    # Entering waits for the device list; None retries until the broker is up.
     timing=Timing(ready_timeout_seconds=None),
 ) as z2m:
     print("Broker connected:", z2m.connected)
     print("Zigbee2MQTT online:", z2m.bridge_online)
 ```
 
-z2mify reconnects automatically. The broker can be online while Zigbee2MQTT
-is offline, so check `bridge_online` before relying on cached readings or
-device availability. It starts as `None` until the bridge reports.
+Check `bridge_online` before relying on cached readings: Zigbee2MQTT can be
+offline while the broker is up. It is `None` until the bridge reports.
 
-For `await z2m.sync()` and reconnects, allow the client to publish and
-subscribe to `z2mify/sync/<client_id>`. The broker echoes a marker there.
-When `sync()` returns, z2mify has processed messages ahead of that marker
-and run their synchronous callbacks. Async callbacks may still be running.
+`await z2m.sync()` returns once earlier messages are processed, though async
+callbacks may still run. For `sync()` and reconnects, allow the client to
+publish and subscribe to `z2mify/sync/<client_id>`.
 
 ## Test without hardware
 
-`FakeZ2M` lets you send sensor reports and inspect the commands your code
-publishes, all in memory.
+`FakeZ2M` sends reports and records commands in memory.
 
 ```python
 from z2mify.testing import FakeZ2M, switch
@@ -234,9 +209,8 @@ async def test_desk_plug() -> None:
     assert fake.commands == [("office/desk-plug", "set", {"state": "OFF"})]
 ```
 
-Already have a recording? Feed raw MQTT payloads and their timestamps to
-`Decoder` to replay it offline. Include `zigbee2mqtt/bridge/devices` so the
-decoder knows how to interpret each device's reports.
+`Decoder` replays recorded MQTT payloads, which must include
+`zigbee2mqtt/bridge/devices`.
 
 ```python
 from z2mify import Decoder
@@ -249,8 +223,7 @@ for topic, payload, retained, at in recording:
 
 ## Scope
 
-z2mify provides access to Zigbee2MQTT devices, state, events and commands.
-Your application handles presence logic, automations, schedules, history and
-end-user interfaces. Pairing, firmware updates and renaming stay in Zigbee2MQTT.
+Presence logic, automations, schedules, history and user interfaces belong in
+your application. Pairing, firmware updates and renaming stay in Zigbee2MQTT.
 
 [Vision](VISION.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)

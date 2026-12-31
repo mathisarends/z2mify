@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.41.0/docs/schema/smelt.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.42.0/docs/schema/smelt.schema.json
 version: 5
 extends: [.smelt/base.yml]
 
@@ -60,16 +60,15 @@ architecture:
     cli: [pydantic]
 
 docs:
+  allow: {extend: [VISION.md]}
   markdown: [README.md, CONTRIBUTING.md, VISION.md]
-  budgets:
+  prose_budgets:
     CONTRIBUTING.md: 440
-    README.md: 1200
     VISION.md: 400
 
 tests:
   layout: mirror
   mirror_suffixes: true
-  mirror_exclude: [tests/test_integration.py]
 
 style:
   errors: {base: z2mify.errors.Z2MError, allow: [TypeError]}
@@ -77,7 +76,10 @@ style:
   discriminator_name: type
 
 rules:
-  docs/excess-paragraph-words: {max: 60}
   docs/missing-document-budget: on
   layout/forbidden-nested-class: on
-  layout/misplaced-local-helper: on
+
+ignore:
+  - rule: tests/misplaced-test
+    paths: [tests/test_integration.py]
+    reason: These tests run the whole client against a real MQTT broker.
