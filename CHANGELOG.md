@@ -8,12 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- Development checks run on Smelt 0.40.0 and its Smelt Policy. The shared Smelt
+- Development checks run on Smelt 0.42.0 and its Smelt Policy. The shared Smelt
   settings are checked in as `.smelt/base.yml`, and `smelt policy check --active`
   fails when the copy was edited or is outdated. Ruff is a direct development
   dependency, and the project maintains its rules in `.smelt/ruff.toml`. Smelt
-  also reports nested classes, local helpers that use no enclosing state and
-  branches with more than 10 statements.
+  also reports nested classes, local helpers that use no enclosing state,
+  branches with more than 10 statements, Markdown files that `docs.allow` does
+  not list and READMEs with more than 400 words of prose.
 
 ## [0.10.0] - 2026-12-22
 
