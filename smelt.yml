@@ -1,10 +1,10 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.42.0/docs/schema/smelt.schema.json
-version: 5
-extends: [.smelt/base.yml]
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.43.0/docs/schema/smelt.schema.json
+version: 6
+extends: [.smelt/style.yml]
 
 project:
-  source_roots: [.]
   root_packages: [z2mify]
+  source_roots: [.]
   test_roots: [tests]
 
 architecture:
@@ -58,26 +58,29 @@ architecture:
     transport: [aiomqtt]
     client: [pydantic]
     cli: [pydantic]
-
-docs:
-  allow: {extend: [VISION.md]}
-  markdown: [README.md, CONTRIBUTING.md, VISION.md]
-  prose_budgets:
-    CONTRIBUTING.md: 440
-    VISION.md: 400
+  import_graph: {cycles: [modules]}
 
 tests:
   layout: mirror
   mirror_suffixes: true
 
-style:
-  errors: {base: z2mify.errors.Z2MError, allow: [TypeError]}
-  imports: {style: absolute}
-  discriminator_name: type
+docs:
+  allow: [README.md, AGENTS.md, CHANGELOG.md, CONTRIBUTING.md, VISION.md]
+  markdown: [README.md, CONTRIBUTING.md, VISION.md]
+  prose_budgets: {"**/README.md": 400, "**/AGENTS.md": 150, CONTRIBUTING.md: 440, VISION.md: 400}
 
 rules:
+  api/misplaced-dunder-all: on
+  architecture/import-cycle: on
+  complexity/inline-constructor-receiver: on
+  docs/excess-instruction-words: {max: 250}
   docs/missing-document-budget: on
-  layout/forbidden-nested-class: on
+  layout/import-style-convention: {style: absolute}
+  modeling/discriminator-name-convention: {name: type}
+  modeling/duplicate-str-enum: on
+  modeling/prefer-domain-exception: {base: z2mify.errors.Z2MError, allow: [TypeError]}
+  typing/prefer-type-statement: on
+  visibility/foreign-private-access: on
 
 ignore:
   - rule: tests/misplaced-test
