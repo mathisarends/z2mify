@@ -20,7 +20,6 @@ class ColorMode(StrEnum):
     HS = "hs"
 
 
-# smelt: ignore[modeling/anonymous-tuple-record] -- With a NamedTuple, type checkers reject `color=(0.3, 0.4)`.
 type ColorValue = str | tuple[float, float]
 
 

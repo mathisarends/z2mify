@@ -143,19 +143,10 @@ def find_default[C: Capability](
 
 
 def _shared_light(lights: Sequence[Light]) -> Light:
-    # smelt: ignore[layout/misplaced-local-helper] -- The module is at its limit of 12 private definitions.
-    def common_range(ranges: list[ValueRange | None]) -> ValueRange | None:
-        if any(r is None for r in ranges):
-            return None
-        bounds = [r for r in ranges if r is not None]
-        low = max(r.low for r in bounds)
-        high = min(r.high for r in bounds)
-        return ValueRange(low, high)
-
     brightness_ranges = [light.brightness_range for light in lights]
     color_temp_ranges = [light.color_temp_range for light in lights]
-    brightness = common_range(brightness_ranges)
-    color_temp = common_range(color_temp_ranges)
+    brightness = _common_range(brightness_ranges)
+    color_temp = _common_range(color_temp_ranges)
     color_modes = [light.color_modes for light in lights]
     modes = set(color_modes[0]).intersection(*color_modes)
     return Light(
@@ -168,6 +159,15 @@ def _shared_light(lights: Sequence[Light]) -> Light:
         color_key="color" if modes else None,
         color_modes=tuple(sorted(modes)),
     )
+
+
+def _common_range(ranges: list[ValueRange | None]) -> ValueRange | None:
+    if any(r is None for r in ranges):
+        return None
+    bounds = [r for r in ranges if r is not None]
+    low = max(r.low for r in bounds)
+    high = min(r.high for r in bounds)
+    return ValueRange(low, high)
 
 
 _NUMERIC_SENSORS: Mapping[str, type[_NumericSensors]] = {

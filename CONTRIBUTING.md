@@ -28,20 +28,14 @@ uv run pytest
 ```
 
 `prek` runs Ruff (lint and format), mypy and ty (types), Pylint (control flow
-and overrides) and Smelt (architecture and conventions). `pyproject.toml` and
-`smelt.yml` configure them. `uv run smelt policy sync` writes
-`.smelt/base.yml`; never edit it. `.smelt/ruff.toml` holds the Ruff rules.
-
-Before adding or moving a module, ask Smelt which layer and rules apply:
-
-```bash
-uv run smelt context z2mify/<module>.py --guide
-```
+and overrides) and Smelt (conventions and import cycles). `pyproject.toml` and
+`smelt.yml` configure them. `uv run smelt style sync` writes
+`.smelt/style.yml`; never edit it. `.smelt/ruff.toml` holds the Ruff rules.
 
 Dependencies point downwards: `errors`, then `exposes` and `live`, then the
 models (`capabilities`, `device`, `events`, `rooms`), then `bridge` and
-`registry`, `decoder` and `client`. Only `transport` imports aiomqtt. Change
-`smelt.yml` deliberately when the architecture changes, not to silence a finding.
+`registry`, `decoder` and `client`. Smelt reports import cycles; the rest is up
+to review. Only `transport` imports aiomqtt.
 
 Unit tests run offline. They use recorded, anonymised `bridge/devices` payloads
 in `tests/fixtures/` and the in-memory `z2mify.testing.FakeZ2M` broker.

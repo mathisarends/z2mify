@@ -27,6 +27,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
+# smelt: ignore[visibility/prefer-private-symbol] -- Callers render the listing for a client session they own.
 async def render_devices(
     z2m: Z2M,
     *,

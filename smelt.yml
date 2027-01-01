@@ -1,85 +1,41 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.42.0/docs/schema/smelt.schema.json
-version: 5
-extends: [.smelt/base.yml]
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathisarends/smelt/v0.43.0/docs/schema/smelt.schema.json
+version: 6
+extends: [.smelt/style.yml]
 
 project:
-  source_roots: [.]
   root_packages: [z2mify]
+  source_roots: [.]
   test_roots: [tests]
 
 architecture:
-  packages:
-    library:
-      match: z2mify
-      public: ['.', testing]
-      min_imports_to_bundle: 2
-      min_importers_to_export: 2
-      test_access: mirrored
-      public_symbols:
-        - names: [testing.numeric, testing.binary, testing.switch, testing.light]
-          reason: Consumers build the devices of their tests with these exposes.
-        - names: [cli.render_devices]
-          reason: Callers render the listing for a client session they own.
-    capabilities:
-      match: z2mify.capabilities
-      public: ['.']
-      min_imports_to_bundle: 2
-      min_importers_to_export: 2
-      symbols:
-        '.':
-          z2mify.cli: [Capability, NumericSensor]
-  layer_root: z2mify
-  layers:
-    errors: []
-    protocol: [errors]
-    model: [errors, protocol]
-    registry: [errors, protocol, model]
-    decoder: [errors, protocol, model, registry]
-    transport: [errors]
-    client: [errors, protocol, model, decoder, transport]
-    testing: [errors, protocol, transport, client]
-    cli: [errors, model, client]
-    api: [errors, protocol, model, decoder, client]
-  layer_modules:
-    protocol: [z2mify.exposes, z2mify.live]
-    model:
-      - z2mify.capabilities
-      - z2mify.device
-      - z2mify.events
-      - z2mify.features
-      - z2mify.rooms
-    registry: [z2mify.bridge]
-    cli: [z2mify.__main__]
-    api: [z2mify]
-  third_party:
-    protocol: [pydantic]
-    model: [pydantic]
-    registry: [pydantic]
-    transport: [aiomqtt]
-    client: [pydantic]
-    cli: [pydantic]
-
-docs:
-  allow: {extend: [VISION.md]}
-  markdown: [README.md, CONTRIBUTING.md, VISION.md]
-  prose_budgets:
-    CONTRIBUTING.md: 440
-    VISION.md: 400
+  import_graph: {cycles: [modules]}
 
 tests:
   layout: mirror
   mirror_suffixes: true
 
-style:
-  errors: {base: z2mify.errors.Z2MError, allow: [TypeError]}
-  imports: {style: absolute}
-  discriminator_name: type
+docs:
+  allow: [README.md, AGENTS.md, CHANGELOG.md, CONTRIBUTING.md, VISION.md]
+  markdown: [README.md, CONTRIBUTING.md, VISION.md]
+  prose_budgets: {"**/README.md": 400, "**/AGENTS.md": 150, CONTRIBUTING.md: 440, VISION.md: 400}
 
 rules:
+  api/misplaced-dunder-all: on
+  architecture/import-cycle: on
+  complexity/inline-constructor-receiver: on
+  docs/excess-instruction-words: {max: 250}
   docs/missing-document-budget: on
-  layout/forbidden-nested-class: on
+  layout/import-style-convention: {style: absolute}
+  modeling/discriminator-name-convention: {name: type}
+  modeling/duplicate-str-enum: on
+  modeling/prefer-domain-exception: {base: z2mify.errors.Z2MError, allow: [TypeError]}
+  typing/prefer-type-statement: on
+  visibility/foreign-private-access: on
 
 ignore:
+  - rule: visibility/prefer-private-symbol
+    paths: [z2mify/testing.py]
+    reason: Consumers build the devices of their tests with these exposes.
   - rule: tests/misplaced-test
     paths: [tests/test_integration.py]
     reason: These tests run the whole client against a real MQTT broker.
